@@ -7,6 +7,7 @@ exclude_docs: |
   *.zip
   _template-race/
   past-races-raw/
+  chr-monitoring-raw/
 
 theme:
   name: material
@@ -76,6 +77,7 @@ nav:
           - Методика испытаний: 02-vehicle-build/suspension/методика-испытаний-подвески.md
           - Телеметрия подвески: 02-vehicle-build/suspension/подвеска-телеметрия.md
   - Гонки и тесты:
+      - Финал ЧР 2026 (ТР1, Тамбов 18.10): 05-races-and-stages/2026-10-chr-final-tambov-tr1/index.md
       - Анализ 13 треков (2025–2026): 05-races-and-stages/2025-2026-season-analysis/index.md
       - Полигон 2026 (отчёты HTML): 05-races-and-stages/2026-test-polygon/index.md
       - Штурманский протокол: 04-navigation/navigator-sop.md
