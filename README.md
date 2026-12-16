@@ -44,6 +44,7 @@
   * [Каталог донорских узлов и артикулов](03-maintenance-and-zip/parts-catalog.md)
   * [Учёт ЗИП](03-maintenance-and-zip/zip-inventory.md)
 * **Тесты и гонки:**
+  * [Анализ 13 треков прошлых гонок (2025–2026, карта + статистика)](05-races-and-stages/2025-2026-season-analysis/index.md)
   * [Полигон 2026: интерактивные отчёты по подвеске и трекам](05-races-and-stages/2026-test-polygon/index.md)
 * **Бюджет и регламент:**
   * [Смета и покупки 2027](07-budget-and-shopping/index.md)
