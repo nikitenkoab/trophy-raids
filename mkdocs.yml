@@ -1,0 +1,88 @@
+site_name: Трофи-рейды — Команда ЧР 2027
+site_description: База знаний, инженерные решения, чек-листы и разборы СУ команды
+docs_dir: .
+site_dir: _site
+
+exclude_docs: |
+  .git/
+  .github/
+  _site/
+  06-analysis-tools/
+  05-races-and-stages/_template-race/
+  mkdocs.yml
+  .gitignore
+  *.zip
+
+theme:
+  name: material
+  language: ru
+  palette:
+    - scheme: slate
+      primary: amber
+      accent: orange
+      toggle:
+        icon: material/brightness-7
+        name: Переключить на светлую тему
+    - scheme: default
+      primary: amber
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Переключить на тёмную тему
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.tasklist:
+      custom_checkbox: true
+      clickable_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_css:
+  - assets/extra.css
+
+extra_javascript:
+  - assets/team-tools.js
+
+# В меню попадает только то, что готово для команды (черновики в Git не перегружают ребят)
+nav:
+  - Главная (Столпы 2027): README.md
+  - Подготовка и ТО:
+      - Предгоночный чек-лист: 03-maintenance-and-zip/pre-race-checklist.md
+      - Журнал отказов: 03-maintenance-and-zip/failure-log.md
+      - Каталог донорских узлов: 03-maintenance-and-zip/parts-catalog.md
+      - Учёт ЗИП: 03-maintenance-and-zip/zip-inventory.md
+  - Доработка авто:
+      - Резервирование и электрика: 02-vehicle-build/electrics-redundancy/redundancy-checklist.md
+      - Двигатель, охлаждение и воздух: 02-vehicle-build/engine-cooling-air/index.md
+      - Лебёдка 12/27 В:
+          - 1. Опыт спортсменов: 02-vehicle-build/winch-overvoltage/01-sport-experience.md
+          - 2. Схема реле и ESP32: 02-vehicle-build/winch-overvoltage/02-architecture-and-control.md
+          - 3. Генератор 190А и питание: 02-vehicle-build/winch-overvoltage/03-power-and-charging.md
+          - 4. Батарея Na-ion и BMS: 02-vehicle-build/winch-overvoltage/04-battery-and-bms.md
+          - 5. Датчик барабана и трос: 02-vehicle-build/winch-overvoltage/05-drum-sensor-and-rope-counter.md
+          - 6. Сравнение LTO / Na-ion / Optima: 02-vehicle-build/winch-overvoltage/06-battery-comparison-lto-naion-optima.md
+          - 7. Герметизация IP67 и наддув: 02-vehicle-build/winch-overvoltage/07-waterproofing-ip67.md
+      - Подвеска:
+          - Методика испытаний: 02-vehicle-build/suspension/методика-испытаний-подвески.md
+          - Телеметрия подвески: 02-vehicle-build/suspension/подвеска-телеметрия.md
+  - Гонки и тесты:
+      - Полигон 2026 (отчёты HTML): 05-races-and-stages/2026-test-polygon/index.md
+      - Штурманский протокол: 04-navigation/navigator-sop.md
+  - Бюджет и ТТ:
+      - Смета 2027: 07-budget-and-shopping/index.md
+      - Регламенты и ТТ: 01-regulations/index.md

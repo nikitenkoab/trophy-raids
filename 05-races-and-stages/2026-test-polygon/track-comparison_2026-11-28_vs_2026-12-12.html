@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Сравнение заездов 28.11.2026 vs 12.12.2026 — Телеметрия и разбор</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #161a22;
+      --content: #1c212c;
+      --border: #2a3140;
+      --fg: #e8ecf3;
+      --muted: #94a0b8;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --secondary: #232a38;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --c1: #3b82f6;
+      --c2: #f97316;
+      --c3: #eab308;
+      --c4: #38bdf8;
+      --c5: #a855f7;
+    }
+    html.light {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --content: #f8fafc;
+      --border: #dde3ec;
+      --fg: #111827;
+      --muted: #5b667a;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --secondary: #eef2f7;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --c1: #2563eb;
+      --c2: #ea580c;
+      --c3: #ca8a04;
+      --c4: #0284c7;
+      --c5: #9333ea;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 14px;
+      border-bottom: 1px solid var(--border); padding-bottom: 14px;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+    .kpis { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 12px; min-width: 130px;
+    }
+    .kpi-label { font-size: 11.5px; color: var(--muted); }
+    .kpi-val { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .kpi-val small { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+    .nav-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .tabs {
+      display: inline-flex; gap: 6px; background: var(--card); border: 1px solid var(--border);
+      padding: 4px; border-radius: 10px;
+    }
+    .tab-btn {
+      border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+      padding: 7px 14px; border-radius: 7px; cursor: pointer; transition: 0.15s;
+    }
+    .tab-btn:hover { color: var(--fg); }
+    .tab-btn.active { background: var(--primary); color: var(--primary-fg); }
+    .theme-btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      font-size: 12.5px; padding: 7px 12px; border-radius: 8px; cursor: pointer;
+    }
+    .theme-btn:hover { background: var(--secondary); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px;
+    }
+    .pill-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px;
+      border: 1px solid var(--border); background: transparent; color: var(--muted);
+      font-size: 12px; cursor: pointer; transition: 0.15s;
+    }
+    .pill-btn:hover { color: var(--fg); border-color: var(--muted); }
+    .pill-btn.active {
+      border-color: var(--primary); background: var(--secondary); color: var(--fg); font-weight: 600;
+    }
+    .pill-btn.solid-active {
+      border-color: var(--primary); background: var(--primary); color: var(--primary-fg); font-weight: 600;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .grid-main { display: grid; grid-template-columns: 5fr 7fr; gap: 16px; }
+    @media (max-width: 920px) { .grid-main { grid-template-columns: 1fr; } }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .badge {
+      font-size: 11.5px; padding: 3px 8px; border-radius: 6px;
+      background: var(--secondary); color: var(--fg); font-weight: 500;
+    }
+    .card-foot {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: var(--muted); border-top: 1px solid var(--border);
+      padding-top: 10px; margin-top: 10px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .detail-box {
+      background: var(--content); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .table-wrap { overflow-x: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; white-space: normal; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: var(--content); }
+    tbody tr.selected { background: var(--secondary); }
+    .c-ok { color: var(--success); font-weight: 700; }
+    .c-warn { color: var(--warning); font-weight: 700; }
+    .c-err { color: var(--error); font-weight: 700; }
+    .hidden { display: none !important; }
+
+    /* Commentary tab styling */
+    .notes-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    @media (max-width: 820px) { .notes-grid { grid-template-columns: 1fr; } }
+    .note-card {
+      background: var(--content); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .note-card p { margin: 6px 0 0; color: var(--fg); font-size: 13px; }
+    .note-card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+    .note-card li { margin-bottom: 5px; }
+    .muted { color: var(--muted); }
+    .callout {
+      border-left: 3px solid var(--primary); background: var(--content);
+      padding: 12px 14px; border-radius: 0 10px 10px 0; font-size: 13px;
+    }
+    .callout.warn { border-left-color: var(--warning); }
+    .callout.ok { border-left-color: var(--success); }
+    .sec-tag {
+      display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 5px;
+      background: var(--secondary); color: var(--fg); margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div>
+        <h1>Сравнение заездов: 28.11.2026 vs 12.12.2026</h1>
+        <div class="sub">
+          Тестовый круг ~670 м (по часовой стрелке) · Заезд 1: <b>28.11.2026 (13:55, день)</b> · Заезд 2: <b>12.12.2026 (20:31, вечер)</b> · Покрытие: свежий снег на осенней траве
+        </div>
+      </div>
+      <div class="kpis">
+        <div class="kpi">
+          <div class="kpi-label">Лучший круг 28.11</div>
+          <div class="kpi-val" style="color: var(--c1)">60.4 с <small>(К2, пик 62.3)</small></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Лучший круг 12.12</div>
+          <div class="kpi-val" style="color: var(--c2)">65.0 с <small>(К3, пик 54.8)</small></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Дельта (боевые)</div>
+          <div class="kpi-val" style="color: var(--warning)">+4.6 с <small>(G0→G5: +3.8 с)</small></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="nav-bar">
+      <div class="tabs">
+        <button id="tabTelemetry" class="tab-btn active" onclick="switchTab('telemetry')">Карта и телеметрия</button>
+        <button id="tabNotes" class="tab-btn" onclick="switchTab('notes')">Комментарии и разбор</button>
+      </div>
+      <button id="themeToggle" class="theme-btn" onclick="toggleTheme()">Светлая тема</button>
+    </div>
+
+    <!-- TAB 1: TELEMETRY -->
+    <div id="viewTelemetry" style="display:flex; flex-direction:column; gap:16px;">
+      <!-- Lap Toggles -->
+      <div class="card toolbar">
+        <span class="muted" style="font-weight:600;">Круги на графике:</span>
+        <div id="lapButtons" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+        <span class="muted" style="margin-left:auto; font-size:12px;">Клик по сектору — выделить · Наведение на график — точка на карте</span>
+      </div>
+
+      <!-- Map + Speed Chart -->
+      <div class="grid-main">
+        <div class="card" style="display:flex; flex-direction:column;">
+          <div class="card-head">
+            <h2>Карта трассы (выровнена по GPS)</h2>
+            <span id="mapSectorBadge" class="badge">Все сектора</span>
+          </div>
+          <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+            <svg id="mapSvg" viewBox="-260 60 328 198" style="width:100%; height:auto; max-height:350px; user-select:none;"></svg>
+          </div>
+          <div class="card-foot">
+            <span>Сдвиг GPS 12.12→28.11: +3.8 м В, +2.2 м С</span>
+            <span id="hoverCoords" class="mono">s = — м</span>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column;">
+          <div class="card-head">
+            <h2>Профиль скорости по дистанции круга (км/ч)</h2>
+            <span id="chartReadout" class="mono muted" style="font-size:12px;">Наведите на график</span>
+          </div>
+          <div style="flex:1; overflow-x:auto; display:flex; align-items:center;">
+            <svg id="chartSvg" viewBox="0 0 680 300" style="width:100%; min-width:460px; height:auto; user-select:none;"></svg>
+          </div>
+          <div class="card-foot">
+            <span>0 м — выход из Восточной шпильки T3 на Южную прямую. Пропуски GPS (dt &gt; 5 с) — пунктир.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sector Selector + Detail + Table -->
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="card-head" style="margin-bottom:0; flex-wrap:wrap;">
+          <h2>Сравнение по секторам (боевые круги: 28.11 К2–К3 vs 12.12 К3–К4)</h2>
+          <div id="sectorTabs" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+        </div>
+
+        <div id="sectorDetail" class="detail-box"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Сектор / Участок</th>
+                <th>Длина</th>
+                <th>28.11 (К2–К3)</th>
+                <th>12.12 (К3–К4)</th>
+                <th>Дельта</th>
+                <th>Ср. скорость</th>
+                <th>Пик / Апекс (км/ч)</th>
+              </tr>
+            </thead>
+            <tbody id="sectorTableBody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: COMMENTARY & ANALYSIS -->
+    <div id="viewNotes" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <h2>1. Структура заездов и учёт GPS-особенностей</h2>
+        <div class="notes-grid">
+          <div class="note-card">
+            <h3>Заезд 1 — 28.11.2026 (13:55 МСК, день)</h3>
+            <ul>
+              <li>Файл: <span class="mono">track_20261128_135519.gpx</span> (121 точка, 3.43 км, 6 мин).</li>
+              <li><b>Круг 1:</b> 59.2 с (пропуск GPS 19 с в районе Северного поворота T2 из-за гашения экрана).</li>
+              <li><b>Круг 2 (полный боевой):</b> <b>60.4 с</b>, пик на прямой 61.5 км/ч (пропуск GPS 7 с прямо на апексе Восточной шпильки T3).</li>
+              <li><b>Круг 3 (боевой):</b> <b>51.3 с</b> до шпильки T3 (быстрее К2 на 1.0 с!), пик <b>62.3 км/ч</b>, затем ушли прямо на выезд.</li>
+            </ul>
+          </div>
+          <div class="note-card">
+            <h3>Заезд 2 — 12.12.2026 (20:31 МСК, вечер)</h3>
+            <ul>
+              <li>Файл: <span class="mono">track_20261212_203112.gpx</span> (256 точек, 5.05 км, 12 мин).</li>
+              <li><b>Круг 1:</b> разминочный (~93 с) + <b>реальная остановка 64 с</b> в Восточной шпильке T3 (20:34:41–20:35:45) — вероятно, подстройка подвески.</li>
+              <li><b>Круг 2:</b> 69.8 с (разгон с места после паузы).</li>
+              <li><b>Круг 3 (лучший боевой):</b> <b>65.0 с</b>, пик <b>54.8 км/ч</b>.</li>
+              <li><b>Круг 4 (боевой):</b> <b>66.9 с</b>, пик <b>54.7 км/ч</b>.</li>
+              <li><b>Круг 5:</b> 80.7 с (сброс до 10.9 км/ч посередине Южной прямой, затем боевые T1–T3). <b>Круг 6:</b> заминка и выезд через T2.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout">
+          <b>Выравнивание координат GPS:</b> между 28.11 и 12.12 зафиксирован систематический сдвиг GPS-привязки (~3.8 м по востоку и ~2.2 м по северу, прослеживается даже на прямом подъезде). После компенсации сдвига СКО наложения траекторий упало с 4.07 до 2.78 м — это позволило отделить реальную смену траектории от дрейфа GPS.
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <h2>2. Подробный разбор по каждому участку и повороту</h2>
+        <div class="notes-grid">
+          <div class="note-card">
+            <h3><span class="sec-tag">T1</span>Западный поворот (~125°, 70 м) — <span class="c-ok">0.0 с (лучший участок 12.12)</span></h3>
+            <p>Единственный сектор, где время во втором заезде <b>не ухудшилось вообще</b> (8.1–8.3 с против 8.1–8.4 с), а <b>минимальная скорость на апексе выросла</b> (24.0–24.8 против 21.2–24.0 км/ч).</p>
+            <p class="muted">В 28.11 сюда влетали на 60+ км/ч и жёстко осаживали машину (торможение до −0.34g) с провалом скорости в апексе. В 12.12 торможение мягче (−0.27g), дугу держали заметно стабильнее и ровнее.</p>
+          </div>
+
+          <div class="note-card">
+            <h3><span class="sec-tag">S3</span>СВ-змейка (перекладки П–Л–П, 188 м) — <span class="c-err">+1.9 с (главная потеря)</span></h3>
+            <p>Диагональ с тремя быстрыми изгибами. В 28.11 проходили ходом на <b>44–50 км/ч</b> (14.8–15.5 с). В 12.12 скорость упиралась в <b>37–42 км/ч</b> (16.7–18.2 с), лишь на К5 вход был 44.8 км/ч со сбросом к середине.</p>
+            <p class="muted">Самый показательный участок для подвески: именно на быстрых перекладках проявляются крены, раскачка на отбое или потеря зацепа на кочках.</p>
+          </div>
+
+          <div class="note-card">
+            <h3><span class="sec-tag">S1</span>Южная прямая (216 м) — <span class="c-warn">+1.2 с</span></h3>
+            <p>Во втором заезде потолок скорости стабильно упирался в <b>54.7–54.8 км/ч</b> против <b>61.5–62.3 км/ч</b> в первом, но повторяемость между К3 и К4 идеальная (15.3 и 15.4 с).</p>
+            <p class="muted">Может быть связано как с поведением подвески на неровностях на скорости &gt;55 км/ч, так и с ограниченной видимостью в темноте или чуть более рыхлым снегом.</p>
+          </div>
+
+          <div class="note-card">
+            <h3><span class="sec-tag">S2</span>СЗ-прямая (68 м) — <span class="c-warn">+0.5 с</span></h3>
+            <p>Короткий разгон между T1 и T2. В 28.11 был резкий «выстрел» до 49 км/ч с последующим жёстким торможением перед T2. В 12.12 (К4: 5.7 с, 44.1 км/ч) почти догнали темп первого заезда (5.5 с) при более ровной полке скорости.</p>
+          </div>
+
+          <div class="note-card">
+            <h3><span class="sec-tag">T2</span>Северный поворот (~105°, 64 м) — <span class="c-warn">+0.8 с</span></h3>
+            <p>Во втором заезде скорость в апексе падала ниже (<b>15.9–16.3</b> против <b>18.5–20.6 км/ч</b>), а траектория на выходе стабильно уходила на <b>1–2 м шире наружу</b>.</p>
+            <p class="muted">Сочетание меньшей скорости в апексе и более широкого выхода характерно для лёгкого сноса передней оси (недостаточной поворачиваемости) либо более осторожного открытия газа.</p>
+          </div>
+
+          <div class="note-card">
+            <h3><span class="sec-tag">T3</span>Восточная шпилька (~135°, 60 м) — <span class="c-warn">+1.0 с</span></h3>
+            <p>Самый острый разворот трассы. Чистое время 8.5 с (28.11 К1) против 9.4–9.7 с (12.12 К3–К4). Минимальная скорость чуть ниже (12.5–13.2 против 14.0 км/ч), а дуга выхода на <b>3–5 м шире</b>.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <h2>3. Итоги для настройки подвески и важные оговорки</h2>
+        <div class="callout ok">
+          <b>Что улучшилось во втором заезде:</b> стабильность и держак в среднескоростном ходовом повороте <b>T1</b> (выше минимальная скорость на апексе без потери времени) и высокая повторяемость темпа на боевых кругах К3–К4.
+        </div>
+        <div class="callout warn">
+          <b>Что требует проверки:</b> около <b>85% потерь</b> времени пришлось на скоростные участки и перекладки (<b>S3 +1.9 с</b> и <b>S1 +1.2 с</b>), плюс лёгкое расширение траектории на выходе из затычных <b>T2/T3</b>.
+        </div>
+        <div class="note-card">
+          <h3>Методические оговорки</h3>
+          <ul>
+            <li><b>Фактор освещённости:</b> Заезд 1 проходил <b>днём (13:55)</b>, а Заезд 2 — <b>вечером в темноте (20:31, декабрь)</b>. Ограничение максималки на прямой (55 вместо 62 км/ч) и более осторожный проезд змейки S3 с фарами — естественный эффект темноты, который накладывается на эффект от настроек подвески.</li>
+            <li><b>Частота GPS (1 точка раз в 2–3 с):</b> достаточна для точных времён секторов и сравнения траекторий, но сглаживает мгновенные пики продольных ускорений/торможений и не показывает вертикальные ходы подвески (пробои, раскачку на гребёнке).</li>
+            <li><b>Продольные пики (средние за 2–3 с):</b> 28.11 — разгон до +0.21g, торможение до −0.34g; 12.12 — разгон до +0.23g, торможение до −0.27g (торможения стали мягче и стабильнее).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TRACK_DATA = {
+      laps: {
+        T1_L2: { label: '28.11 К2 (60.4с)', colorVar: '--c1', dash: '', active: true, pts: [{"x":36.3,"y":-229.9,"mx":38.5,"my":-226.7,"s":646.9,"v":14.0,"dt":2.0},{"x":15.3,"y":-230.5,"mx":25.8,"my":-230.2,"s":664.2,"v":25.2,"dt":3.0},{"x":-8.7,"y":-228.7,"mx":3.3,"my":-229.6,"s":19.5,"v":43.3,"dt":2.0},{"x":-51.4,"y":-223.8,"mx":-30.0,"my":-226.2,"s":53.0,"v":51.5,"dt":3.0},{"x":-83.5,"y":-221.1,"mx":-67.4,"my":-222.4,"s":90.6,"v":58.0,"dt":2.0},{"x":-134.5,"y":-216.1,"mx":-109.0,"my":-218.6,"s":132.3,"v":61.5,"dt":3.0},{"x":-168.1,"y":-212.0,"mx":-151.3,"my":-214.1,"s":174.9,"v":60.9,"dt":2.0},{"x":-201.0,"y":-208.4,"mx":-184.6,"my":-210.2,"s":208.4,"v":59.6,"dt":2.0},{"x":-222.2,"y":-203.4,"mx":-211.6,"my":-205.9,"s":235.4,"v":39.1,"dt":2.0},{"x":-229.3,"y":-187.2,"mx":-225.8,"my":-195.3,"s":252.7,"v":21.2,"dt":3.0},{"x":-226.9,"y":-170.9,"mx":-228.1,"my":-179.1,"s":272.5,"v":29.6,"dt":2.0},{"x":-211.3,"y":-144.6,"mx":-219.1,"my":-157.8,"s":295.6,"v":36.7,"dt":3.0},{"x":-196.2,"y":-125.7,"mx":-203.8,"my":-135.1,"s":323.1,"v":43.5,"dt":2.0},{"x":-173.4,"y":-91.8,"mx":-184.8,"my":-108.8,"s":355.7,"v":49.0,"dt":3.0},{"x":-164.7,"y":-82.2,"mx":-169.1,"my":-87.0,"s":382.5,"v":23.5,"dt":2.0},{"x":-148.5,"y":-88.0,"mx":-156.6,"my":-85.1,"s":397.8,"v":20.6,"dt":3.0},{"x":-142.3,"y":-90.7,"mx":-145.4,"my":-89.4,"s":409.4,"v":24.6,"dt":1.0},{"x":-126.4,"y":-105.9,"mx":-134.3,"my":-98.3,"s":423.6,"v":26.4,"dt":3.0},{"x":-106.3,"y":-116.3,"mx":-116.3,"my":-111.1,"s":445.7,"v":40.7,"dt":2.0},{"x":-75.4,"y":-132.6,"mx":-90.9,"my":-124.4,"s":474.4,"v":41.9,"dt":3.0},{"x":-55.2,"y":-148.6,"mx":-65.3,"my":-140.6,"s":505.1,"v":46.4,"dt":2.0},{"x":-25.5,"y":-174.5,"mx":-40.3,"my":-161.5,"s":537.8,"v":47.3,"dt":3.0},{"x":-3.6,"y":-184.5,"mx":-14.6,"my":-179.5,"s":569.6,"v":43.3,"dt":2.0},{"x":27.3,"y":-209.0,"mx":11.9,"my":-196.8,"s":601.5,"v":47.3,"dt":3.0},{"x":18.7,"y":-232.8,"mx":23.0,"my":-220.9,"s":655.0,"v":13.0,"dt":7.0}] },
+        T1_L3: { label: '28.11 К3 (51.3с до T3)', colorVar: '--c4', dash: '5 3', active: true, pts: [{"x":-22.9,"y":-226.7,"mx":-2.1,"my":-229.8,"s":24.8,"v":37.9,"dt":4.0},{"x":-52.2,"y":-223.5,"mx":-37.6,"my":-225.1,"s":60.7,"v":53.0,"dt":2.0},{"x":-100.6,"y":-219.0,"mx":-76.4,"my":-221.2,"s":99.7,"v":58.4,"dt":3.0},{"x":-135.1,"y":-215.9,"mx":-117.9,"my":-217.5,"s":141.3,"v":62.3,"dt":2.0},{"x":-185.8,"y":-210.4,"mx":-160.5,"my":-213.2,"s":184.1,"v":61.2,"dt":3.0},{"x":-215.2,"y":-204.9,"mx":-200.5,"my":-207.7,"s":224.5,"v":53.9,"dt":2.0},{"x":-230.5,"y":-192.0,"mx":-222.8,"my":-198.5,"s":248.7,"v":24.0,"dt":3.0},{"x":-227.7,"y":-175.7,"mx":-229.1,"my":-183.9,"s":267.5,"v":29.9,"dt":2.0},{"x":-214.9,"y":-149.8,"mx":-221.3,"my":-162.8,"s":290.2,"v":34.6,"dt":3.0},{"x":-200.5,"y":-131.9,"mx":-207.7,"my":-140.9,"s":316.2,"v":41.4,"dt":2.0},{"x":-177.0,"y":-99.0,"mx":-188.7,"my":-115.4,"s":348.0,"v":48.6,"dt":3.0},{"x":-168.1,"y":-84.9,"mx":-172.5,"my":-91.9,"s":376.5,"v":29.9,"dt":2.0},{"x":-152.7,"y":-85.9,"mx":-160.4,"my":-85.4,"s":394.7,"v":18.5,"dt":3.0},{"x":-142.3,"y":-96.3,"mx":-147.5,"my":-91.1,"s":408.7,"v":26.5,"dt":2.0},{"x":-114.5,"y":-112.8,"mx":-128.4,"my":-104.6,"s":432.0,"v":38.7,"dt":3.0},{"x":-91.6,"y":-124.2,"mx":-103.1,"my":-118.5,"s":460.9,"v":46.1,"dt":2.0},{"x":-59.3,"y":-144.7,"mx":-75.4,"my":-134.5,"s":493.3,"v":46.0,"dt":3.0},{"x":-39.5,"y":-164.5,"mx":-49.4,"my":-154.6,"s":526.6,"v":50.3,"dt":2.0},{"x":-3.9,"y":-182.1,"mx":-21.7,"my":-173.3,"s":560.2,"v":47.6,"dt":3.0},{"x":14.8,"y":-196.5,"mx":5.4,"my":-189.3,"s":591.8,"v":42.4,"dt":2.0},{"x":40.9,"y":-220.7,"mx":27.9,"my":-208.6,"s":621.2,"v":42.8,"dt":3.0}] },
+        T2_L3: { label: '12.12 К3 (65.0с, лучший)', colorVar: '--c2', dash: '', active: true, pts: [{"x":40.9,"y":-233.1,"mx":42.7,"my":-230.1,"s":648.5,"v":12.6,"dt":2.0},{"x":22.8,"y":-229.9,"mx":31.8,"my":-231.5,"s":658.2,"v":22.0,"dt":3.0},{"x":2.4,"y":-228.4,"mx":12.6,"my":-229.1,"s":10.3,"v":36.9,"dt":2.0},{"x":-36.5,"y":-224.0,"mx":-17.1,"my":-226.2,"s":40.1,"v":47.0,"dt":3.0},{"x":-65.0,"y":-222.9,"mx":-50.8,"my":-223.4,"s":73.9,"v":51.3,"dt":2.0},{"x":-108.8,"y":-217.5,"mx":-86.9,"my":-220.2,"s":110.2,"v":52.9,"dt":3.0},{"x":-138.6,"y":-214.1,"mx":-123.7,"my":-215.8,"s":147.2,"v":54.0,"dt":2.0},{"x":-184.1,"y":-210.1,"mx":-161.3,"my":-212.1,"s":185.1,"v":54.8,"dt":3.0},{"x":-210.5,"y":-204.7,"mx":-197.3,"my":-207.4,"s":221.4,"v":48.6,"dt":2.0},{"x":-229.1,"y":-195.8,"mx":-219.8,"my":-200.3,"s":245.2,"v":24.8,"dt":3.0},{"x":-228.7,"y":-179.5,"mx":-228.9,"my":-187.7,"s":263.7,"v":29.4,"dt":2.0},{"x":-216.9,"y":-151.9,"mx":-222.8,"my":-165.7,"s":286.9,"v":36.0,"dt":3.0},{"x":-202.4,"y":-135.1,"mx":-209.6,"my":-143.5,"s":313.0,"v":39.9,"dt":2.0},{"x":-183.3,"y":-108.2,"mx":-192.9,"my":-121.6,"s":340.6,"v":39.6,"dt":3.0},{"x":-171.5,"y":-90.0,"mx":-177.4,"my":-99.1,"s":367.9,"v":39.0,"dt":2.0},{"x":-161.3,"y":-81.6,"mx":-166.4,"my":-85.8,"s":385.3,"v":15.9,"dt":3.0},{"x":-151.7,"y":-87.6,"mx":-156.5,"my":-84.6,"s":397.6,"v":20.2,"dt":2.0},{"x":-132.4,"y":-101.6,"mx":-142.1,"my":-94.6,"s":415.2,"v":28.7,"dt":3.0},{"x":-112.0,"y":-112.1,"mx":-122.2,"my":-106.8,"s":438.6,"v":41.2,"dt":2.0},{"x":-82.2,"y":-126.3,"mx":-97.1,"my":-119.2,"s":466.5,"v":39.7,"dt":3.0},{"x":-63.7,"y":-139.8,"mx":-72.9,"my":-133.1,"s":494.5,"v":41.2,"dt":2.0},{"x":-39.9,"y":-163.7,"mx":-51.8,"my":-151.7,"s":522.8,"v":40.4,"dt":3.0},{"x":-20.7,"y":-176.3,"mx":-30.3,"my":-170.0,"s":551.1,"v":41.4,"dt":2.0},{"x":9.9,"y":-193.4,"mx":-5.4,"my":-184.8,"s":580.2,"v":42.1,"dt":3.0},{"x":25.9,"y":-208.8,"mx":17.9,"my":-201.1,"s":608.8,"v":39.9,"dt":2.0},{"x":42.9,"y":-224.0,"mx":34.4,"my":-216.4,"s":631.3,"v":27.4,"dt":3.0},{"x":40.3,"y":-230.4,"mx":41.6,"my":-227.2,"s":646.2,"v":12.5,"dt":2.0}] },
+        T2_L4: { label: '12.12 К4 (66.9с)', colorVar: '--c3', dash: '5 3', active: true, pts: [{"x":40.3,"y":-230.4,"mx":41.6,"my":-227.2,"s":646.2,"v":12.5,"dt":2.0},{"x":24.0,"y":-230.8,"mx":32.1,"my":-230.6,"s":657.8,"v":19.6,"dt":3.0},{"x":1.8,"y":-230.4,"mx":12.9,"my":-230.6,"s":9.9,"v":40.0,"dt":2.0},{"x":-37.2,"y":-225.1,"mx":-17.7,"my":-227.7,"s":40.5,"v":47.2,"dt":3.0},{"x":-64.5,"y":-222.9,"mx":-50.9,"my":-224.0,"s":74.0,"v":49.3,"dt":2.0},{"x":-107.3,"y":-218.2,"mx":-85.9,"my":-220.5,"s":109.2,"v":51.6,"dt":3.0},{"x":-137.4,"y":-214.5,"mx":-122.3,"my":-216.3,"s":145.9,"v":54.7,"dt":2.0},{"x":-182.4,"y":-210.8,"mx":-159.9,"my":-212.6,"s":183.6,"v":54.2,"dt":3.0},{"x":-210.1,"y":-205.2,"mx":-196.2,"my":-208.0,"s":220.3,"v":50.8,"dt":2.0},{"x":-230.0,"y":-195.4,"mx":-220.0,"my":-200.3,"s":245.4,"v":26.6,"dt":3.0},{"x":-229.0,"y":-182.1,"mx":-229.5,"my":-188.8,"s":262.6,"v":24.0,"dt":2.0},{"x":-218.7,"y":-154.5,"mx":-223.9,"my":-168.3,"s":284.0,"v":35.4,"dt":3.0},{"x":-204.4,"y":-136.1,"mx":-211.6,"my":-145.3,"s":310.3,"v":42.0,"dt":2.0},{"x":-182.8,"y":-106.4,"mx":-193.6,"my":-121.3,"s":340.5,"v":44.1,"dt":3.0},{"x":-172.0,"y":-87.0,"mx":-177.4,"my":-96.7,"s":369.9,"v":39.8,"dt":2.0},{"x":-160.4,"y":-79.9,"mx":-166.2,"my":-83.5,"s":387.0,"v":16.3,"dt":3.0},{"x":-151.2,"y":-86.7,"mx":-155.8,"my":-83.3,"s":397.5,"v":20.6,"dt":2.0},{"x":-132.0,"y":-101.2,"mx":-141.6,"my":-94.0,"s":415.1,"v":28.9,"dt":3.0},{"x":-115.3,"y":-110.9,"mx":-123.7,"my":-106.0,"s":436.9,"v":34.8,"dt":2.0},{"x":-88.7,"y":-125.6,"mx":-102.0,"my":-118.2,"s":461.7,"v":36.4,"dt":3.0},{"x":-72.3,"y":-135.5,"mx":-80.5,"my":-130.6,"s":486.9,"v":34.6,"dt":2.0},{"x":-47.4,"y":-156.8,"mx":-59.9,"my":-146.2,"s":513.2,"v":39.3,"dt":3.0},{"x":-29.6,"y":-171.4,"mx":-38.5,"my":-164.1,"s":541.1,"v":41.4,"dt":2.0},{"x":-1.1,"y":-184.3,"mx":-15.3,"my":-177.8,"s":568.1,"v":37.6,"dt":3.0},{"x":14.4,"y":-195.6,"mx":6.6,"my":-189.9,"s":593.2,"v":34.4,"dt":2.0},{"x":36.8,"y":-215.8,"mx":25.6,"my":-205.7,"s":617.5,"v":36.3,"dt":3.0},{"x":43.5,"y":-224.5,"mx":40.2,"my":-220.1,"s":638.1,"v":19.7,"dt":2.0},{"x":36.2,"y":-232.6,"mx":39.8,"my":-228.6,"s":648.1,"v":13.2,"dt":3.0}] },
+        T2_L2: { label: '12.12 К2 (69.8с, после паузы)', colorVar: '--c5', dash: '2 3', active: false, pts: [{"x":4.9,"y":-228.7,"mx":14.0,"my":-229.2,"s":8.9,"v":32.8,"dt":2.0},{"x":-26.9,"y":-225.0,"mx":-11.0,"my":-226.9,"s":34.0,"v":38.3,"dt":3.0},{"x":-50.2,"y":-222.9,"mx":-38.5,"my":-224.0,"s":61.6,"v":42.1,"dt":2.0},{"x":-87.0,"y":-219.8,"mx":-68.6,"my":-221.3,"s":91.9,"v":44.4,"dt":3.0},{"x":-112.7,"y":-217.6,"mx":-99.9,"my":-218.7,"s":123.3,"v":46.4,"dt":2.0},{"x":-152.2,"y":-213.6,"mx":-132.5,"my":-215.6,"s":156.0,"v":47.6,"dt":3.0},{"x":-178.5,"y":-211.5,"mx":-165.4,"my":-212.6,"s":189.1,"v":47.4,"dt":2.0},{"x":-214.3,"y":-204.6,"mx":-196.4,"my":-208.0,"s":220.4,"v":43.8,"dt":3.0},{"x":-227.1,"y":-199.2,"mx":-220.7,"my":-201.9,"s":245.3,"v":25.1,"dt":2.0},{"x":-228.0,"y":-177.7,"mx":-227.6,"my":-188.4,"s":263.0,"v":25.9,"dt":3.0},{"x":-222.7,"y":-160.7,"mx":-225.3,"my":-169.2,"s":282.6,"v":31.9,"dt":2.0},{"x":-205.0,"y":-136.2,"mx":-213.8,"my":-148.5,"s":306.5,"v":36.3,"dt":3.0},{"x":-189.8,"y":-117.2,"mx":-197.4,"my":-126.7,"s":333.8,"v":43.8,"dt":2.0},{"x":-172.5,"y":-89.9,"mx":-181.1,"my":-103.5,"s":362.1,"v":38.8,"dt":3.0},{"x":-164.8,"y":-82.2,"mx":-168.7,"my":-86.1,"s":383.4,"v":19.5,"dt":2.0},{"x":-150.5,"y":-89.3,"mx":-157.7,"my":-85.8,"s":397.2,"v":19.1,"dt":3.0},{"x":-138.9,"y":-96.7,"mx":-144.7,"my":-93.0,"s":412.1,"v":24.8,"dt":2.0},{"x":-112.7,"y":-113.2,"mx":-125.8,"my":-104.9,"s":434.5,"v":37.1,"dt":3.0},{"x":-92.7,"y":-122.9,"mx":-102.7,"my":-118.0,"s":461.0,"v":40.0,"dt":2.0},{"x":-66.2,"y":-139.7,"mx":-79.5,"my":-131.3,"s":488.2,"v":37.7,"dt":3.0},{"x":-50.1,"y":-154.3,"mx":-58.1,"my":-147.0,"s":515.0,"v":39.1,"dt":2.0},{"x":-23.1,"y":-175.8,"mx":-36.6,"my":-165.1,"s":543.2,"v":41.4,"dt":3.0},{"x":-2.8,"y":-182.5,"mx":-12.9,"my":-179.1,"s":570.8,"v":38.5,"dt":2.0},{"x":21.1,"y":-201.6,"mx":9.2,"my":-192.0,"s":596.4,"v":36.7,"dt":3.0},{"x":36.2,"y":-215.9,"mx":28.7,"my":-208.7,"s":621.9,"v":37.5,"dt":2.0},{"x":44.6,"y":-227.1,"mx":40.4,"my":-221.5,"s":639.2,"v":16.8,"dt":3.0},{"x":40.9,"y":-233.1,"mx":42.7,"my":-230.1,"s":648.5,"v":12.6,"dt":2.0}] }
+      }
+    };
+
+    const SECTORS = [
+      {
+        id: 'S1', name: 'S1 · Южная прямая', short: 'S1 Южная', s0: 0, s1: 225, dist: '216 м', lx: -95, ly: -237,
+        t1: '13.9–14.5 с', t2: '15.3–15.4 с', delta: '+1.2 с', deltaClass: 'c-warn',
+        vavg: '55.9 → 50.8', vminmax: 'пик 62.3 → 54.8',
+        summary: 'Длинный скоростной разгон после Восточной шпильки. Во втором заезде пиковая скорость ниже на ~7 км/ч (54.8 против 62.3 км/ч), но повторимость идеальная: 15.3 и 15.4 с на К3 и К4.',
+        suspension: 'Разница в максималке может быть связана с поведением подвески на неровностях прямой (тряска/раскачка >55 км/ч), либо с фактором темноты (20:31) и более свежим снегом.'
+      },
+      {
+        id: 'T1', name: 'T1 · Западный поворот (~125°)', short: 'T1 Запад', s0: 225, s1: 295, dist: '70 м', lx: -242, ly: -195,
+        t1: '7.8–8.4 с', t2: '8.1–8.3 с', delta: '0.0 с', deltaClass: 'c-ok',
+        vavg: '30.6 → 30.5', vminmax: 'апекс 21.2 → 24.8',
+        summary: 'Ключевой позитивный результат второго заезда: время идентично (8.1–8.3 с против 8.1–8.4 с), а минимальная скорость на апексе ВЫШЕ на 2–3 км/ч (24.0–24.8 против 21.2–24.0 км/ч).',
+        suspension: 'В 28.11 влетали на 60+ км/ч и жёстко осаживали машину (−0.34g) с потерей хода в апексе. В 12.12 торможение мягче (−0.27g), машина стабильнее держала дугу.'
+      },
+      {
+        id: 'S2', name: 'S2 · СЗ-прямая', short: 'S2 СЗ', s0: 295, s1: 363, dist: '68 м', lx: -218, ly: -125,
+        t1: '5.5 с', t2: '5.7–6.2 с', delta: '+0.5 с', deltaClass: 'c-warn',
+        vavg: '44.4 → 41.1', vminmax: 'пик 49.0 → 44.1',
+        summary: 'Короткий разгон между Западным и Северным поворотами. На К4 (5.7 с, 44.1 км/ч) почти догнали темп первого заезда (5.5 с, 49.0 км/ч).',
+        suspension: 'В первом заезде выход из T1 был с резким «выстрелом» до 49 км/ч и резким торможением перед T2. Во втором — более ровная полка скорости (~40–44 км/ч).'
+      },
+      {
+        id: 'T2', name: 'T2 · Северный поворот (~105°)', short: 'T2 Север', s0: 363, s1: 427, dist: '64 м', lx: -165, ly: -68,
+        t1: '8.4–9.0 с', t2: '9.3–9.6 с', delta: '+0.8 с', deltaClass: 'c-warn',
+        vavg: '26.0 → 24.6', vminmax: 'апекс 18.5 → 15.9',
+        summary: 'Правый поворот с выходом на скоростную СВ-змейку. Во втором заезде скорость в апексе падала ниже (15.9–16.3 против 18.5–20.6 км/ч), а дуга на выходе уходила на 1–2 м шире наружу.',
+        suspension: 'Более широкий выход + более низкая минимальная скорость могут указывать на лёгкий снос передней оси (недостаточную поворачиваемость) на апексе.'
+      },
+      {
+        id: 'S3', name: 'S3 · СВ-змейка (перекладки П–Л–П)', short: 'S3 Змейка', s0: 427, s1: 615, dist: '188 м', lx: -55, ly: -125,
+        t1: '14.8–15.5 с', t2: '16.7–18.2 с', delta: '+1.9 с', deltaClass: 'c-err',
+        vavg: '44.6 → 38.9', vminmax: 'пик 50.3 → 42.1',
+        summary: 'Главный участок потери времени во втором заезде. Диагональ с тремя быстрыми изгибами (правый → левый → правый) перед Восточной шпилькой.',
+        suspension: 'Самый показательный участок для кренов и энергоёмкости: в 28.11 перекладки проходились ходом на 45–50 км/ч, в 12.12 темп упирался в 37–42 км/ч.'
+      },
+      {
+        id: 'T3', name: 'T3 · Восточная шпилька (~135°)', short: 'T3 Восток', s0: 615, s1: 670, dist: '60 м', lx: 48, ly: -215,
+        t1: '8.1–8.5 с', t2: '9.4–9.7 с', delta: '+1.0 с', deltaClass: 'c-warn',
+        vavg: '24.9 → 23.7', vminmax: 'апекс 14.0 → 12.5',
+        summary: 'Самый острый правый разворот трассы. В 28.11 на К2 на апексе был пропуск GPS (7 с), чистое время по К1 — 8.5 с. Во втором заезде 9.4–9.7 с, радиус выхода на 3–5 м шире.',
+        suspension: 'Именно в этой шпильке на 1-м круге 12.12 была остановка на 64 с, после чего темп круга резко вырос с 93 с до 65 с.'
+      }
+    ];
+
+    let selectedSector = null;
+    let hoverS = null;
+
+    function switchTab(tab) {
+      document.getElementById('viewTelemetry').classList.toggle('hidden', tab !== 'telemetry');
+      document.getElementById('viewNotes').classList.toggle('hidden', tab !== 'notes');
+      document.getElementById('tabTelemetry').classList.toggle('active', tab === 'telemetry');
+      document.getElementById('tabNotes').classList.toggle('active', tab === 'notes');
+    }
+
+    function toggleTheme() {
+      const isLight = document.documentElement.classList.toggle('light');
+      document.getElementById('themeToggle').textContent = isLight ? 'Тёмная тема' : 'Светлая тема';
+      renderAll();
+    }
+
+    function buildControls() {
+      const wrap = document.getElementById('lapButtons');
+      wrap.innerHTML = '';
+      Object.entries(TRACK_DATA.laps).forEach(([id, lap]) => {
+        const btn = document.createElement('button');
+        btn.className = 'pill-btn' + (lap.active ? ' active' : '');
+        btn.innerHTML = `<span class="dot" style="background: var(${lap.colorVar})"></span>${lap.label}`;
+        btn.onclick = () => { lap.active = !lap.active; buildControls(); renderAll(); };
+        wrap.appendChild(btn);
+      });
+
+      const tabs = document.getElementById('sectorTabs');
+      tabs.innerHTML = '';
+      const allBtn = document.createElement('button');
+      allBtn.className = 'pill-btn' + (!selectedSector ? ' solid-active' : '');
+      allBtn.textContent = 'Все';
+      allBtn.onclick = () => { selectedSector = null; buildControls(); renderAll(); };
+      tabs.appendChild(allBtn);
+
+      SECTORS.forEach(sec => {
+        const b = document.createElement('button');
+        b.className = 'pill-btn' + (selectedSector === sec.id ? ' solid-active' : '');
+        b.textContent = sec.short;
+        b.onclick = () => { selectedSector = (selectedSector === sec.id ? null : sec.id); buildControls(); renderAll(); };
+        tabs.appendChild(b);
+      });
+    }
+
+    function interpByS(pts, targetS) {
+      const sorted = pts.filter(p => p.s <= 665).slice().sort((a, b) => a.s - b.s);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i-1].s <= targetS && targetS <= sorted[i].s) {
+          const span = sorted[i].s - sorted[i-1].s;
+          const f = span > 0 ? (targetS - sorted[i-1].s) / span : 0;
+          return {
+            mx: sorted[i-1].mx + f * (sorted[i].mx - sorted[i-1].mx),
+            my: sorted[i-1].my + f * (sorted[i].my - sorted[i-1].my),
+            v: sorted[i-1].v + f * (sorted[i].v - sorted[i-1].v)
+          };
+        }
+      }
+      return null;
+    }
+
+    function renderMap() {
+      const svg = document.getElementById('mapSvg');
+      svg.innerHTML = '';
+      const ns = 'http://www.w3.org/2000/svg';
+      const el = (tag, attrs) => {
+        const n = document.createElementNS(ns, tag);
+        Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+        return n;
+      };
+
+      for (let gx = -250; gx <= 50; gx += 50) {
+        svg.appendChild(el('line', { x1: gx, y1: 60, x2: gx, y2: 258, stroke: 'var(--border)', 'stroke-width': 0.5, 'stroke-dasharray': '2 3', opacity: 0.6 }));
+      }
+      for (let gy = 80; gy <= 240; gy += 40) {
+        svg.appendChild(el('line', { x1: -260, y1: gy, x2: 68, y2: gy, stroke: 'var(--border)', 'stroke-width': 0.5, 'stroke-dasharray': '2 3', opacity: 0.6 }));
+      }
+
+      Object.entries(TRACK_DATA.laps).forEach(([id, lap]) => {
+        if (!lap.active) return;
+        const pts = lap.pts;
+        for (let i = 1; i < pts.length; i++) {
+          const p0 = pts[i-1], p1 = pts[i];
+          const secObj = selectedSector ? SECTORS.find(s => s.id === selectedSector) : null;
+          const inSec = !secObj || (p1.s >= secObj.s0 && p1.s <= secObj.s1);
+          const isGap = p1.dt > 5;
+          svg.appendChild(el('line', {
+            x1: p0.x, y1: -p0.y, x2: p1.x, y2: -p1.y,
+            stroke: `var(${lap.colorVar})`,
+            'stroke-width': inSec ? 2.4 : 1.1,
+            'stroke-dasharray': isGap ? '3 3' : lap.dash,
+            'stroke-linecap': 'round',
+            opacity: inSec ? 0.92 : 0.22
+          }));
+        }
+      });
+
+      svg.appendChild(el('line', { x1: 10, y1: 223, x2: 10, y2: 237, stroke: 'var(--fg)', 'stroke-width': 2 }));
+      const sfTxt = el('text', { x: 10, y: 247, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 7.5, 'font-weight': '600' });
+      sfTxt.textContent = 'СТАРТ 0м ←';
+      svg.appendChild(sfTxt);
+
+      SECTORS.forEach(sec => {
+        const g = el('g', { cursor: 'pointer' });
+        const isSel = selectedSector === sec.id;
+        g.appendChild(el('rect', {
+          x: sec.lx - 13, y: -sec.ly - 8, width: 26, height: 13, rx: 3,
+          fill: isSel ? 'var(--primary)' : 'var(--card)',
+          stroke: isSel ? 'var(--primary)' : 'var(--border)', 'stroke-width': 1
+        }));
+        const txt = el('text', {
+          x: sec.lx, y: -sec.ly + 1.5, 'text-anchor': 'middle',
+          fill: isSel ? 'var(--primary-fg)' : 'var(--fg)', 'font-size': 7.5, 'font-weight': '700'
+        });
+        txt.textContent = sec.id;
+        g.appendChild(txt);
+        g.onclick = () => { selectedSector = (selectedSector === sec.id ? null : sec.id); buildControls(); renderAll(); };
+        svg.appendChild(g);
+      });
+
+      if (hoverS !== null) {
+        Object.entries(TRACK_DATA.laps).forEach(([id, lap]) => {
+          if (!lap.active) return;
+          const pt = interpByS(lap.pts, hoverS);
+          if (pt) {
+            svg.appendChild(el('circle', { cx: pt.mx, cy: -pt.my, r: 4, fill: `var(${lap.colorVar})`, stroke: 'var(--bg)', 'stroke-width': 1.5 }));
+          }
+        });
+      }
+
+      document.getElementById('mapSectorBadge').textContent = selectedSector ? SECTORS.find(s => s.id === selectedSector).name : 'Все сектора';
+    }
+
+    function renderChart() {
+      const svg = document.getElementById('chartSvg');
+      svg.innerHTML = '';
+      const ns = 'http://www.w3.org/2000/svg';
+      const el = (tag, attrs) => {
+        const n = document.createElementNS(ns, tag);
+        Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+        return n;
+      };
+
+      const W = 680, H = 300, padL = 42, padR = 14, padT = 24, padB = 34;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const sx = s => padL + (s / 670) * pw;
+      const sy = v => padT + ph - (v / 70) * ph;
+
+      SECTORS.forEach((sec, idx) => {
+        const isSel = selectedSector === sec.id;
+        const r = el('rect', {
+          x: sx(sec.s0), y: padT, width: sx(sec.s1) - sx(sec.s0), height: ph,
+          fill: isSel ? 'var(--primary)' : (idx % 2 === 0 ? 'var(--muted)' : 'transparent'),
+          opacity: isSel ? 0.16 : 0.06, cursor: 'pointer'
+        });
+        r.onclick = () => { selectedSector = (selectedSector === sec.id ? null : sec.id); buildControls(); renderAll(); };
+        svg.appendChild(r);
+
+        const lbl = el('text', {
+          x: (sx(sec.s0) + sx(sec.s1)) / 2, y: padT - 7,
+          'text-anchor': 'middle', fill: isSel ? 'var(--primary)' : 'var(--muted)',
+          'font-size': 11, 'font-weight': isSel ? '700' : '500', cursor: 'pointer'
+        });
+        lbl.textContent = sec.id;
+        lbl.onclick = () => { selectedSector = (selectedSector === sec.id ? null : sec.id); buildControls(); renderAll(); };
+        svg.appendChild(lbl);
+      });
+
+      for (let v = 0; v <= 70; v += 10) {
+        svg.appendChild(el('line', { x1: padL, y1: sy(v), x2: W - padR, y2: sy(v), stroke: 'var(--border)', 'stroke-width': 0.8 }));
+        const t = el('text', { x: padL - 6, y: sy(v) + 4, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 11 });
+        t.textContent = v;
+        svg.appendChild(t);
+      }
+
+      for (let s = 0; s <= 650; s += 100) {
+        const t = el('text', { x: sx(s), y: H - 10, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 11 });
+        t.textContent = s + ' м';
+        svg.appendChild(t);
+      }
+
+      Object.entries(TRACK_DATA.laps).forEach(([id, lap]) => {
+        if (!lap.active) return;
+        const sorted = lap.pts.filter(p => p.s <= 665).slice().sort((a, b) => a.s - b.s);
+        let d = '';
+        sorted.forEach((p, idx) => { d += (idx === 0 ? 'M' : 'L') + `${sx(p.s).toFixed(1)},${sy(p.v).toFixed(1)} `; });
+        svg.appendChild(el('path', {
+          d, fill: 'none', stroke: `var(${lap.colorVar})`,
+          'stroke-width': lap.dash ? 2 : 2.6, 'stroke-dasharray': lap.dash,
+          'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+        }));
+      });
+
+      const vLine = el('line', { x1: 0, y1: padT, x2: 0, y2: padT + ph, stroke: 'var(--fg)', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0 });
+      svg.appendChild(vLine);
+      if (hoverS !== null) {
+        vLine.setAttribute('x1', sx(hoverS));
+        vLine.setAttribute('x2', sx(hoverS));
+        vLine.setAttribute('opacity', 0.6);
+      }
+
+      const overlay = el('rect', { x: padL, y: padT, width: pw, height: ph, fill: 'transparent', cursor: 'crosshair' });
+      overlay.onmousemove = (e) => {
+        const rect = svg.getBoundingClientRect();
+        const xSvg = (e.clientX - rect.left) / rect.width * W;
+        const s = Math.max(0, Math.min(670, ((xSvg - padL) / pw) * 670));
+        hoverS = s;
+        vLine.setAttribute('x1', sx(s));
+        vLine.setAttribute('x2', sx(s));
+        vLine.setAttribute('opacity', 0.6);
+        document.getElementById('hoverCoords').textContent = `s = ${s.toFixed(0)} м`;
+
+        const parts = [];
+        Object.entries(TRACK_DATA.laps).forEach(([id, lap]) => {
+          if (!lap.active) return;
+          const pt = interpByS(lap.pts, s);
+          if (pt) parts.push(`${id.replace('_', ' ')}: ${pt.v.toFixed(1)}`);
+        });
+        document.getElementById('chartReadout').textContent = `${s.toFixed(0)} м · ` + parts.join(' | ') + ' км/ч';
+        renderMap();
+      };
+      overlay.onmouseleave = () => {
+        hoverS = null;
+        vLine.setAttribute('opacity', 0);
+        document.getElementById('hoverCoords').textContent = 's = — м';
+        document.getElementById('chartReadout').textContent = 'Наведите на график';
+        renderMap();
+      };
+      svg.appendChild(overlay);
+    }
+
+    function renderTableAndDetail() {
+      const tbody = document.getElementById('sectorTableBody');
+      tbody.innerHTML = '';
+      SECTORS.forEach(sec => {
+        const tr = document.createElement('tr');
+        if (selectedSector === sec.id) tr.className = 'selected';
+        tr.onclick = () => { selectedSector = (selectedSector === sec.id ? null : sec.id); buildControls(); renderAll(); };
+        tr.innerHTML = `
+          <td style="font-family:inherit; font-weight:600;">${sec.name}</td>
+          <td class="muted">${sec.dist}</td>
+          <td>${sec.t1}</td>
+          <td>${sec.t2}</td>
+          <td class="${sec.deltaClass}">${sec.delta}</td>
+          <td>${sec.vavg}</td>
+          <td class="muted">${sec.vminmax}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const detail = document.getElementById('sectorDetail');
+      if (selectedSector) {
+        const sec = SECTORS.find(s => s.id === selectedSector);
+        detail.innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
+            <b>${sec.name} (${sec.dist})</b>
+            <span class="mono ${sec.deltaClass}">Дельта 12.12 vs 28.11: ${sec.delta}</span>
+          </div>
+          <div>${sec.summary}</div>
+          <div class="muted"><b style="color:var(--fg);">Поведение шасси / подвески:</b> ${sec.suspension}</div>
+        `;
+      } else {
+        detail.innerHTML = `
+          <b>Общий вывод по заездам (28.11 vs 12.12)</b>
+          <div>
+            Во втором заезде чистый боевой круг стал медленнее на <b>+4.6 с</b> (65.0 с против 60.4 с), но потери неравномерны:
+            <b>~85% потерь</b> пришлись на скоростные участки — <b>СВ-змейку S3 (+1.9 с)</b> и <b>Южную прямую S1 (+1.2 с)</b>.
+            Зато в <b>Западном повороте T1</b> время не ухудшилось (<b>0.0 с</b>), а минимальная скорость в апексе даже выросла (24.8 против 21.2 км/ч).
+            Полный текстовый разбор — во вкладке <b>«Комментарии и разбор»</b>.
+          </div>
+        `;
+      }
+    }
+
+    function renderAll() {
+      renderMap();
+      renderChart();
+      renderTableAndDetail();
+    }
+
+    buildControls();
+    renderAll();
+  </script>
+</body>
+</html>
