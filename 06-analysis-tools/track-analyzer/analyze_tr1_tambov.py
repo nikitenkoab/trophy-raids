@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Final ChR 2026 (Tambov, 18.10.2026) Multi-Class Interactive Comparison
-Combines Crew #18 Ushakov/Nikitenko's own GPX (track_20261018_082644.gpx)
-with ALL active crews (TR1, TR2, Abs) from the ChR online monitoring CSV dump.
+Final ChR 2026 (Tambov, 18.10.2026) Multi-Class Interactive Telemetry Viewer
 Features:
-  - Fixed zoom/pan when toggling crews (fitBounds only on initial load + manual button)
-  - Live per-point hover telemetry (exact MSK time, speed, onboard voltage pwr_ext, km)
-  - Click-to-measure A -> B segment tool (exact transit time, distance, avg speed, voltage drop & recovery)
-  - Grouped by class: TR1 first (top), then TR2, then Abs
+  - Metric scale bar on map
+  - Fixed zoom/pan when toggling crews (+ manual "На нас" button)
+  - Color-by selector: Crew / Speed (km/h) / Onboard Voltage (V) with dynamic legend
+  - Dynamic stop/bogdown duration slider (1..30 min) + speed-mode filter (pure stop vs slow bogdown)
+  - Hover on stop marker -> exact start -> end time (MSK), duration, distance, min->end voltage
+  - Hover on any track point -> exact MSK time, speed, voltage, km from start
+  - Click A -> B on a track -> exact swamp transit time, distance, avg speed, voltage drop & recovery
+  - Classes ordered: TR1 (top), TR2, Abs
 """
 
 import csv
@@ -54,6 +56,11 @@ def haversine(lat1, lon1, lat2, lon2):
     return 2 * R * math.asin(math.sqrt(min(1.0, a)))
 
 
+def fmt_msk(t_unix):
+    d = datetime.fromtimestamp(t_unix, tz=timezone.utc) + timedelta(hours=3)
+    return d.strftime("%H:%M:%S")
+
+
 def load_ushakov_gpx():
     root = ET.parse(USHA_GPX).getroot()
     ns = {"g": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
@@ -90,6 +97,52 @@ def load_csv_crew(filepath: Path):
         except Exception:
             continue
     return crew_id, cls, pts
+
+
+def extract_episodes(segs, svs, v_thresh, min_sec=60.0):
+    raw_eps = []
+    cur = None
+    blip = 0.0
+    for idx, (s, sv) in enumerate(zip(segs, svs)):
+        if sv < v_thresh:
+            if cur is None:
+                cur = {"i0": idx, "i1": idx, "dt": s[7], "d": s[6]}
+                blip = 0.0
+            else:
+                cur["i1"] = idx
+                cur["dt"] += s[7] + blip
+                cur["d"] += s[6]
+                blip = 0.0
+        else:
+            if cur is not None:
+                blip += s[7]
+                if blip > 25.0:
+                    if cur["dt"] >= min_sec:
+                        raw_eps.append(cur)
+                    cur = None
+                    blip = 0.0
+    if cur is not None and cur["dt"] >= min_sec:
+        raw_eps.append(cur)
+
+    res = []
+    for ep in raw_eps:
+        s0 = segs[ep["i0"]]
+        s1 = segs[ep["i1"]]
+        ep_pwrs = [segs[k][9] for k in range(ep["i0"], ep["i1"] + 1) if segs[k][9] is not None]
+        p_min = round(min(ep_pwrs), 2) if ep_pwrs else None
+        p_end = round(ep_pwrs[-1], 2) if ep_pwrs else None
+        res.append({
+            "t0": fmt_msk(s0[4]),
+            "t1": fmt_msk(s1[5]),
+            "dur": round(ep["dt"] / 60.0, 1),
+            "dist": round(ep["d"]),
+            "lat": round(s0[0], 5),
+            "lon": round(s0[1], 5),
+            "pmin": p_min,
+            "pend": p_end,
+        })
+    res.sort(key=lambda x: x["dur"], reverse=True)
+    return res
 
 
 def analyze_points(crew_id, cls, pts, color, is_ours=False, win_start=None, win_end=None):
@@ -134,53 +187,14 @@ def analyze_points(crew_id, cls, pts, color, is_ours=False, win_start=None, win_
                 if sv < 0.8:
                     win_stop += s[7]
 
-    # Photo stops (0.5-5 min) vs Real bogdowns (>=5 min)
-    raw_eps = []
-    cur = None
-    blip = 0.0
-    for idx, (s, sv) in enumerate(zip(segs, svs)):
-        if sv < 2.5:
-            if cur is None:
-                cur = {"i0": idx, "dt": s[7], "d": s[6]}
-                blip = 0.0
-            else:
-                cur["dt"] += s[7] + blip
-                cur["d"] += s[6]
-                blip = 0.0
-        else:
-            if cur is not None:
-                blip += s[7]
-                if blip > 25.0:
-                    if cur["dt"] >= 30.0:
-                        raw_eps.append(cur)
-                    cur = None
-                    blip = 0.0
-    if cur is not None and cur["dt"] >= 30.0:
-        raw_eps.append(cur)
+    # Full-resolution slow episodes >= 1.0 min (both <0.8 pure stop and <2.5 slow bogdown)
+    eps_slow = extract_episodes(segs, svs, v_thresh=2.5, min_sec=60.0)
+    eps_stop = extract_episodes(segs, svs, v_thresh=0.8, min_sec=60.0)
 
-    photo_cnt = 0
-    photo_min = 0.0
-    bogdowns = []
-    for ep in raw_eps:
-        dm = ep["dt"] / 60.0
-        if dm < 5.0:
-            photo_cnt += 1
-            photo_min += dm
-        else:
-            s0 = segs[ep["i0"]]
-            t_msk = datetime.fromtimestamp(s0[4], tz=timezone.utc) + timedelta(hours=3)
-            bogdowns.append({
-                "time_msk": t_msk.strftime("%H:%M"),
-                "dur_min": round(dm, 1),
-                "dist_m": round(ep["d"]),
-                "lat": round(s0[0], 5),
-                "lon": round(s0[1], 5),
-            })
-    bogdowns.sort(key=lambda x: x["dur_min"], reverse=True)
+    photo_eps = [e for e in eps_slow if e["dur"] < 5.0]
+    bog_eps = [e for e in eps_slow if e["dur"] >= 5.0]
 
-    # Downsampled telemetry points: [lat, lon, t_unix, smooth_v, pwr_ext_or_null, cum_km]
-    # Keep ~450 points per crew for crisp hover & A->B swamp timing while staying lightweight
-    target_n = 550 if (cls == "ТР1" or is_ours) else 380
+    target_n = 520 if (cls == "ТР1" or is_ours) else 340
     step = max(1, len(segs) // target_n)
     tpts = []
     for i in range(0, len(segs), step):
@@ -205,7 +219,6 @@ def analyze_points(crew_id, cls, pts, color, is_ours=False, win_start=None, win_
 
     t0_msk = datetime.fromtimestamp(segs[0][4], tz=timezone.utc) + timedelta(hours=3)
     tN_msk = datetime.fromtimestamp(segs[-1][5], tz=timezone.utc) + timedelta(hours=3)
-
     pwr_sorted = sorted(pwrs)
     p5 = round(pwr_sorted[int(0.05 * len(pwr_sorted))], 2) if pwr_sorted else None
 
@@ -219,12 +232,13 @@ def analyze_points(crew_id, cls, pts, color, is_ours=False, win_start=None, win_
         "dist_km": round(total_dist / 1000.0, 1),
         "active_min": round(active_sec / 60.0, 0),
         "avg_v": round((total_dist / 1000.0) / (active_sec / 3600.0), 1) if active_sec else 0.0,
-        "photo_cnt": photo_cnt,
-        "photo_min": round(photo_min, 1),
-        "bog_cnt": len(bogdowns),
-        "bog_total_min": round(sum(b["dur_min"] for b in bogdowns), 1),
-        "bog_max_min": bogdowns[0]["dur_min"] if bogdowns else 0.0,
-        "bogdowns": bogdowns[:10],
+        "photo_cnt": len(photo_eps),
+        "photo_min": round(sum(e["dur"] for e in photo_eps), 1),
+        "bog_cnt": len(bog_eps),
+        "bog_total_min": round(sum(e["dur"] for e in bog_eps), 1),
+        "bog_max_min": bog_eps[0]["dur"] if bog_eps else 0.0,
+        "eps_slow": eps_slow[:45],
+        "eps_stop": eps_stop[:45],
         "win_dist_km": round(win_dist / 1000.0, 1),
         "win_avg_v": round((win_dist / 1000.0) / (win_sec / 3600.0), 1) if win_sec else 0.0,
         "win_stop_pct": round(100.0 * win_stop / win_sec, 1) if win_sec else 0.0,
@@ -257,18 +271,23 @@ def generate_html(crews, win_str, out_path: Path):
   .grid {{ display:grid; grid-template-columns:310px 1fr; gap:14px; }}
   @media (max-width:960px) {{ .grid {{ grid-template-columns:1fr; }} }}
   .panel {{ background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; }}
-  #map {{ height:580px; border-radius:8px; border:1px solid var(--border); }}
+  #map {{ height:590px; border-radius:8px; border:1px solid var(--border); }}
   .crew-scroll {{ max-height:470px; overflow-y:auto; padding-right:4px; }}
   .cls-hdr {{ display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em; margin:10px 0 6px; padding-bottom:3px; border-bottom:1px solid var(--border); }}
   .crew-chk {{ display:flex; align-items:center; gap:7px; padding:5px 8px; margin-bottom:4px; border-radius:6px; background:#0f172a; border:1px solid var(--border); cursor:pointer; font-size:0.81rem; }}
   .crew-chk.ours {{ border-color:var(--accent); background:rgba(245,158,11,0.14); font-weight:700; }}
   .swatch {{ width:11px; height:11px; border-radius:50%; flex-shrink:0; }}
-  .btn {{ cursor:pointer; border:none; border-radius:6px; padding:5px 9px; font-size:0.76rem; font-weight:600; background:#334155; color:#fff; margin-right:5px; margin-bottom:6px; }}
+  .btn {{ cursor:pointer; border:none; border-radius:6px; padding:5px 9px; font-size:0.76rem; font-weight:600; background:#334155; color:#fff; margin-right:5px; margin-bottom:5px; }}
   .btn:hover {{ background:#475569; }}
   .btn-amber {{ background:#f59e0b; color:#111; }}
   .btn-amber:hover {{ background:#fbbf24; }}
-  .measure-bar {{ margin-bottom:10px; padding:8px 11px; border-radius:8px; background:#0f172a; border:1px solid var(--border); font-size:0.82rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }}
-  .hover-tip {{ font-family:ui-monospace,Consolas,monospace; font-size:0.78rem; line-height:1.35; }}
+  .controls-bar {{ display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:10px; padding:8px 11px; border-radius:8px; background:#0f172a; border:1px solid var(--border); font-size:0.81rem; }}
+  .controls-bar select, .controls-bar input[type="range"] {{ background:#1e293b; color:#f1f5f9; border:1px solid #475569; border-radius:5px; padding:3px 6px; font-size:0.8rem; }}
+  .measure-bar {{ margin-bottom:10px; padding:7px 11px; border-radius:8px; background:#0f172a; border:1px solid var(--border); font-size:0.81rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }}
+  .legend {{ display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; font-size:0.77rem; color:var(--muted); min-height:18px; }}
+  .legend span {{ display:inline-flex; align-items:center; gap:5px; }}
+  .dot {{ width:10px; height:10px; border-radius:50%; display:inline-block; }}
+  .hover-tip {{ font-family:ui-monospace,Consolas,monospace; font-size:0.77rem; line-height:1.35; }}
   table {{ width:100%; border-collapse:collapse; font-size:0.79rem; }}
   th, td {{ padding:6px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }}
   th {{ color:var(--muted); font-weight:600; }}
@@ -281,30 +300,52 @@ def generate_html(crews, win_str, out_path: Path):
 <body>
 <header>
   <h1>🏁 Финал ЧР 2026 (Тамбов, 18.10): №18 Ушаков/Никитенко vs ТР1, ТР2 и Абсолют</h1>
-  <div class="sub">Наведите на любую точку трека → точное время, скорость и бортсеть (В). Кликните на въезд и выезд из болота на одном треке → расчёт времени участка и восстановления АКБ.</div>
+  <div class="sub">Линейка масштаба · раскраска треков по экипажу / скорости / бортсети (В) · динамический порог простоев · замер участка А → Б</div>
 </header>
 <div class="wrap">
   <div class="grid">
     <div class="panel">
-      <div style="font-weight:700; margin-bottom:6px;">Экипажи на карте (зум не сбрасывается)</div>
+      <div style="font-weight:700; margin-bottom:6px;">Экипажи на карте (зум фиксирован)</div>
       <div>
         <button class="btn btn-amber" onclick="fitUs()">🎯 На нас</button>
         <button class="btn" onclick="setTopTR1()">Топ-4 ТР1</button>
         <button class="btn" onclick="setClass('ТР1', true)">Все ТР1</button>
         <button class="btn" onclick="setAll(false)">Сброс</button>
       </div>
-      <label style="display:flex;align-items:center;gap:6px;font-size:0.79rem;color:#94a3b8;margin-bottom:8px;cursor:pointer;">
-        <input type="checkbox" id="showBogs" checked onchange="redraw()" /> Показывать кружки залипов &ge; 5 мин
-      </label>
       <div class="crew-scroll" id="crewList"></div>
     </div>
 
     <div class="panel">
-      <div class="measure-bar" id="measureBar">
-        <span id="measureText">📏 <b>Замер участка (въезд → выезд из болота):</b> кликните 2 точки на одном треке на карте</span>
-        <button class="btn" style="margin:0" onclick="clearMeasure()">Сбросить замер</button>
+      <div class="controls-bar">
+        <label>🎨 Цвет треков:
+          <select id="colorMode" onchange="redraw()">
+            <option value="crew">По экипажу</option>
+            <option value="speed">⚡ По скорости (км/ч)</option>
+            <option value="voltage">🔋 По напряжению (В)</option>
+          </select>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+          <input type="checkbox" id="showStops" checked onchange="redraw()" /> Простои:
+        </label>
+        <label>Тип:
+          <select id="stopType" onchange="redraw()">
+            <option value="slow">Залип / медленно (&lt;2.5 км/ч)</option>
+            <option value="stop">Чистая стоянка (&lt;0.8 км/ч)</option>
+          </select>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;">
+          От <b id="minStopVal" style="color:#f59e0b;min-width:44px;display:inline-block;">5 мин</b>
+          <input type="range" id="minStopSlider" min="1" max="30" step="1" value="5" oninput="onSliderChange(this.value)" />
+        </label>
       </div>
+
+      <div class="measure-bar">
+        <span id="measureText">📏 <b>Замер участка (въезд → выезд из болота):</b> кликните 2 точки на одном треке</span>
+        <button class="btn" style="margin:0" onclick="clearMeasure()">Сбросить</button>
+      </div>
+
       <div id="map"></div>
+      <div class="legend" id="colorLegend"></div>
     </div>
   </div>
 
@@ -319,7 +360,7 @@ def generate_html(crews, win_str, out_path: Path):
           <th>Окно: стоп%</th>
           <th>Полн. день (МСК)</th>
           <th>Полн.: км</th>
-          <th>Фото (0.5–5м)</th>
+          <th>Фото (1–5м)</th>
           <th>Залипы &ge;5м (всего / макс)</th>
           <th>Бортсеть (min / 5% / med)</th>
           <th>&lt;12 В</th>
@@ -340,11 +381,13 @@ const osm = L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ maxZoom:18, attribution:'&copy; Esri' }});
 osm.addTo(map);
 L.control.layers({{ 'Карта OSM': osm, 'Спутник Esri': sat }}).addTo(map);
+L.control.scale({{ metric: true, imperial: false, maxWidth: 220, position: 'bottomleft' }}).addTo(map);
 
-let layerGroup = L.layerGroup().addTo(map);
+let trackLayer = L.layerGroup().addTo(map);
+let stopLayer = L.layerGroup().addTo(map);
 let measureGroup = L.layerGroup().addTo(map);
 let hoverMarker = null;
-let measureA = null; // {{ crew, idx }}
+let measureA = null;
 
 function fmtTimeMSK(tUnix) {{
   const d = new Date((tUnix + 3 * 3600) * 1000);
@@ -357,6 +400,45 @@ function fmtDur(sec) {{
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
   return h > 0 ? `${{h}} ч ${{m}} м ${{s}} с` : `${{m}} м ${{s}} с`;
+}}
+
+function speedColor(v) {{
+  if (v < 0.8) return '#ef4444';
+  if (v < 4.5) return '#f97316';
+  if (v < 12.0) return '#eab308';
+  if (v < 25.0) return '#22c55e';
+  return '#3b82f6';
+}}
+
+function voltageColor(v) {{
+  if (v === null || v === undefined) return '#64748b';
+  if (v < 12.0) return '#ef4444';
+  if (v < 12.8) return '#f97316';
+  if (v < 13.5) return '#eab308';
+  if (v < 14.2) return '#22c55e';
+  return '#06b6d4';
+}}
+
+function updateLegend(mode) {{
+  const el = document.getElementById('colorLegend');
+  if (mode === 'speed') {{
+    el.innerHTML = `
+      <span><i class="dot" style="background:#ef4444"></i>&lt;0.8 км/ч (стоп)</span>
+      <span><i class="dot" style="background:#f97316"></i>0.8–4.5 (лебёдка/болото)</span>
+      <span><i class="dot" style="background:#eab308"></i>4.5–12 (ковёр/лес)</span>
+      <span><i class="dot" style="background:#22c55e"></i>12–25 (дорога)</span>
+      <span><i class="dot" style="background:#3b82f6"></i>&gt;25 (перегон)</span>`;
+  }} else if (mode === 'voltage') {{
+    el.innerHTML = `
+      <span><i class="dot" style="background:#ef4444"></i>&lt;12.0 В (сильная просадка!)</span>
+      <span><i class="dot" style="background:#f97316"></i>12.0–12.8 В (под нагрузкой)</span>
+      <span><i class="dot" style="background:#eab308"></i>12.8–13.5 В (заряд слабый)</span>
+      <span><i class="dot" style="background:#22c55e"></i>13.5–14.2 В (норма)</span>
+      <span><i class="dot" style="background:#06b6d4"></i>&gt;14.2 В (отличный заряд)</span>
+      <span><i class="dot" style="background:#64748b"></i>нет данных (GPX)</span>`;
+  }} else {{
+    el.innerHTML = `<span>Цвет трека соответствует экипажу в списке слева · Наведите на любой кружок простоя, чтобы увидеть <b>время начала → конца</b> и длительность</span>`;
+  }}
 }}
 
 function nearestPoint(crew, latlng) {{
@@ -425,7 +507,7 @@ function handleTrackClick(c, latlng) {{
 function clearMeasure() {{
   measureA = null;
   measureGroup.clearLayers();
-  document.getElementById('measureText').innerHTML = '📏 <b>Замер участка (въезд → выезд из болота):</b> кликните 2 точки на одном треке на карте';
+  document.getElementById('measureText').innerHTML = '📏 <b>Замер участка (въезд → выезд из болота):</b> кликните 2 точки на одном треке';
 }}
 
 function renderControls() {{
@@ -488,7 +570,7 @@ function renderTable() {{
 
 function toggleCrew(id, on) {{
   if (on) selected.add(id); else selected.delete(id);
-  redraw(); // NO fitBounds — zoom & pan stay untouched!
+  redraw();
 }}
 function setClass(cls, on) {{
   CREWS.filter(c => c.cls === cls).forEach(c => {{ if (on) selected.add(c.crew); else selected.delete(c.crew); }});
@@ -508,56 +590,100 @@ function fitUs() {{
   const us = CREWS.find(c => c.is_ours);
   if (us && us.tpts.length) map.fitBounds(us.tpts.map(p => [p[0], p[1]]), {{ padding: [24, 24] }});
 }}
+function onSliderChange(val) {{
+  document.getElementById('minStopVal').textContent = `${{val}} мин`;
+  redrawStopsOnly();
+}}
 
-function redraw() {{
-  layerGroup.clearLayers();
-  if (hoverMarker) {{ map.removeLayer(hoverMarker); hoverMarker = null; }}
-  const showBogs = document.getElementById('showBogs').checked;
+function attachTrackEvents(pl, c) {{
+  pl.on('mousemove', e => {{
+    const idx = nearestPoint(c, e.latlng);
+    const pt = c.tpts[idx];
+    if (!hoverMarker) {{
+      hoverMarker = L.circleMarker([pt[0], pt[1]], {{ radius: 6, color: '#fff', weight: 2, fillColor: c.color, fillOpacity: 1, interactive: false }}).addTo(map);
+    }} else {{
+      hoverMarker.setLatLng([pt[0], pt[1]]).setStyle({{ fillColor: c.color }});
+    }}
+    pl.unbindTooltip();
+    pl.bindTooltip(pointTooltipHtml(c, idx), {{ sticky: true, direction: 'top', offset: [0, -10] }}).openTooltip(e.latlng);
+  }});
+  pl.on('mouseout', () => {{
+    if (hoverMarker) {{ map.removeLayer(hoverMarker); hoverMarker = null; }}
+  }});
+  pl.on('click', e => {{
+    L.DomEvent.stopPropagation(e);
+    handleTrackClick(c, e.latlng);
+  }});
+}}
+
+function redrawStopsOnly() {{
+  stopLayer.clearLayers();
+  if (!document.getElementById('showStops').checked) return;
+  const minDur = parseFloat(document.getElementById('minStopSlider').value);
+  const stopType = document.getElementById('stopType').value;
 
   CREWS.forEach(c => {{
     if (!selected.has(c.crew)) return;
-    const latlngs = c.tpts.map(p => [p[0], p[1]]);
-    const weight = c.is_ours ? 5 : 3;
-    const opacity = c.is_ours ? 1.0 : 0.8;
-    const pl = L.polyline(latlngs, {{ color: c.color, weight, opacity }});
+    const list = stopType === 'stop' ? c.eps_stop : c.eps_slow;
+    list.forEach(b => {{
+      if (b.dur < minDur) return;
+      const r = Math.min(13, Math.max(5, 4 + Math.sqrt(b.dur)));
+      const pwrLine = b.pmin !== null ? `<br/>🔋 Бортсеть: <b>min ${{b.pmin}} В → выезд ${{b.pend}} В</b>` : '';
+      const tip = `<div class="hover-tip">
+        <b style="color:${{c.color}}">${{c.crew}} [${{c.cls}}]</b><br/>
+        ⏱️ Простой: <b>${{b.dur}} мин</b><br/>
+        🕒 Начало → Конец: <b>${{b.t0}} → ${{b.t1}} МСК</b><br/>
+        📍 Сдвиг за время простоя: <b>${{b.dist}} м</b>${{pwrLine}}
+      </div>`;
+      L.circleMarker([b.lat, b.lon], {{ radius: r, color: '#fff', weight: 1.4, fillColor: c.color, fillOpacity: 0.92 }})
+        .bindTooltip(tip, {{ direction: 'top', offset: [0, -8] }})
+        .bindPopup(tip)
+        .addTo(stopLayer);
+    }});
+  }});
+}}
 
-    pl.on('mousemove', e => {{
-      const idx = nearestPoint(c, e.latlng);
-      const pt = c.tpts[idx];
-      if (!hoverMarker) {{
-        hoverMarker = L.circleMarker([pt[0], pt[1]], {{ radius: 6, color: '#fff', weight: 2, fillColor: c.color, fillOpacity: 1, interactive: false }}).addTo(map);
-      }} else {{
-        hoverMarker.setLatLng([pt[0], pt[1]]).setStyle({{ fillColor: c.color }});
+function redraw() {{
+  trackLayer.clearLayers();
+  if (hoverMarker) {{ map.removeLayer(hoverMarker); hoverMarker = null; }}
+  const mode = document.getElementById('colorMode').value;
+  updateLegend(mode);
+
+  CREWS.forEach(c => {{
+    if (!selected.has(c.crew)) return;
+    const weight = c.is_ours ? 5 : 3.2;
+    const opacity = c.is_ours ? 1.0 : 0.85;
+
+    if (mode === 'crew') {{
+      const pl = L.polyline(c.tpts.map(p => [p[0], p[1]]), {{ color: c.color, weight, opacity }});
+      attachTrackEvents(pl, c);
+      pl.addTo(trackLayer);
+    }} else {{
+      // Group consecutive points with the same color bucket into fast runs
+      const pts = c.tpts;
+      let runCoords = [[pts[0][0], pts[0][1]]];
+      let runColor = mode === 'speed' ? speedColor(pts[0][3]) : voltageColor(pts[0][4]);
+      for (let i = 1; i < pts.length; i++) {{
+        const col = mode === 'speed' ? speedColor(pts[i][3]) : voltageColor(pts[i][4]);
+        runCoords.push([pts[i][0], pts[i][1]]);
+        if (col !== runColor || i === pts.length - 1) {{
+          const pl = L.polyline(runCoords, {{ color: runColor, weight, opacity }});
+          attachTrackEvents(pl, c);
+          pl.addTo(trackLayer);
+          runCoords = [[pts[i][0], pts[i][1]]];
+          runColor = col;
+        }}
       }}
-      pl.unbindTooltip();
-      pl.bindTooltip(pointTooltipHtml(c, idx), {{ sticky: true, direction: 'top', offset: [0, -10] }}).openTooltip(e.latlng);
-    }});
-
-    pl.on('mouseout', () => {{
-      if (hoverMarker) {{ map.removeLayer(hoverMarker); hoverMarker = null; }}
-    }});
-
-    pl.on('click', e => {{
-      L.DomEvent.stopPropagation(e);
-      handleTrackClick(c, e.latlng);
-    }});
-
-    pl.addTo(layerGroup);
-
-    if (showBogs) {{
-      c.bogdowns.forEach(b => {{
-        L.circleMarker([b.lat, b.lon], {{ radius: c.is_ours ? 7 : 5, color:'#fff', weight:1.2, fillColor:c.color, fillOpacity:0.95 }})
-          .bindPopup(`<b>${{c.crew}} [${{c.cls}}]</b><br>Залип: <b>${{b.dur_min}} мин</b> (${{b.time_msk}} МСК)<br>Пройдено: ${{b.dist_m}} м`)
-          .addTo(layerGroup);
-      }});
     }}
   }});
+
+  redrawStopsOnly();
 }}
 
 renderControls();
 renderTable();
 redraw();
-fitUs(); // Zoom ONLY ONCE on initial page load!
+fitUs(); // Initial zoom only once
 </script>
 </body>
 </html>
@@ -575,21 +701,23 @@ def generate_markdown(crews, win_str, out_path: Path):
         "",
         f"Прямое сопоставление вашего GPX (`track_20261018_082644.gpx`, **{win_str} МСК**) с телеметрией **{len(crews)-1} экипажей** онлайн-мониторинга (**ТР1: {len(tr1)-1}**, **ТР2: {len(tr2)}**, **Абсолют: {len(ab)}**).",
         "",
-        "## Интерактивная карта (телеметрия в каждой точке + замер участка А → Б)",
+        "## Интерактивная карта телеметрии",
         "",
-        "* **Зум сохраняется** при включении/выключении любых экипажей (кнопка **🎯 На нас** возвращает вид на ваш трек).",
-        "* **Наведение на любую точку трека:** показывает точное время (МСК), скорость, **текущее напряжение бортсети (`В`)** и пробег от старта.",
-        "* **Замер прохождения болота (въезд → выезд):** кликните 2 точки на одном треке — получите точное время прохождения участка, дистанцию, среднюю скорость и **просадку/восстановление АКБ (`В`)**!",
+        "* **Линейка масштаба** (в левом нижнем углу карты, в метрах/километрах).",
+        "* **Фиксированный зум:** включение/выключение экипажей не меняет масштаб (кнопка **🎯 На нас** центрирует на ваш трек).",
+        "* **Раскраска треков:** переключение **По экипажу / ⚡ По скорости / 🔋 По напряжению (В)** с динамической легендой.",
+        "* **Регулятор простоев:** ползунок **от 1 до 30 мин** + выбор типа (**Залип <2.5 км/ч** или **Чистая стоянка <0.8 км/ч**). Наведение на любой кружок простоя сразу показывает **длительность, время начала → конца (МСК), сдвиг и просадку/выход АКБ**.",
+        "* **Замер участка А → Б:** кликните 2 точки на одном треке (въезд и выезд из болота) для точного расчёта времени, скорости и восстановления АКБ.",
         "",
         "* [🗺️ Открыть интерактивную карту на весь экран](tr1-tambov-comparison.html){ target=\"_blank\" }",
         "",
-        "<iframe src=\"tr1-tambov-comparison.html\" width=\"100%\" height=\"820\" style=\"border: 1px solid #444; border-radius: 8px; background: #0f172a;\"></iframe>",
+        "<iframe src=\"tr1-tambov-comparison.html\" width=\"100%\" height=\"860\" style=\"border: 1px solid #444; border-radius: 8px; background: #0f172a;\"></iframe>",
         "",
         "---",
         "",
-        f"## Сводная таблица (ТР1 сверху, ниже ТР2 и Абсолют)",
+        "## Сводная таблица (ТР1 сверху, ниже ТР2 и Абсолют)",
         "",
-        f"| Класс | Экипаж | Окно {win_str}: км | Окно: ср. ск. | Окно: стоп% | Полн. день (МСК) | Полн.: км | Фото (0.5–5м) | Залипы ≥5м (всего / макс) | Бортсеть (min / 5% / med) | <12 В |",
+        f"| Класс | Экипаж | Окно {win_str}: км | Окно: ср. ск. | Окно: стоп% | Полн. день (МСК) | Полн.: км | Фото (1–5м) | Залипы ≥5м (всего / макс) | Бортсеть (min / 5% / med) | <12 В |",
         "| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for c in crews:
@@ -629,7 +757,6 @@ def main():
         if res:
             crews.append(res)
 
-    # Sort: TR1 first (ours first, then by window dist desc), then TR2 (by window dist desc), then Abs (by window dist desc)
     crews.sort(key=lambda c: (CLASS_ORDER.get(c["cls"], 9), 0 if c["is_ours"] else 1, -c["win_dist_km"]))
 
     html_path = OUT_DIR / "tr1-tambov-comparison.html"
@@ -637,7 +764,7 @@ def main():
     generate_markdown(crews, win_str, OUT_DIR / "index.md")
 
     sz_kb = html_path.stat().st_size / 1024.0
-    print(f"Generated {len(crews)} crews (TR1={sum(c['cls']=='ТР1' for c in crews)}, TR2={sum(c['cls']=='ТР2' for c in crews)}, Abs={sum(c['cls']=='Абс' for c in crews)}) | HTML size: {sz_kb:.0f} KB")
+    print(f"Generated {len(crews)} crews | HTML size: {sz_kb:.0f} KB")
 
 
 if __name__ == "__main__":
