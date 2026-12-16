@@ -93,6 +93,11 @@ def parse_gpx(filepath: Path):
     if not segs:
         return None
 
+    # Sampling rate stats
+    dts = [s["dt"] for s in segs]
+    med_dt = statistics.median(dts) if dts else 0.0
+    avg_dt = statistics.mean(dts) if dts else 0.0
+
     # Smooth speeds (3-point moving median) for robust max speed & episode detection
     raw_v = [s["v"] for s in segs]
     smooth_v = []
@@ -125,8 +130,10 @@ def parse_gpx(filepath: Path):
     moving_avg = (total_dist / 1000.0) / (moving_time / 3600.0) if moving_time > 0 else 0.0
     max_speed = max(smooth_v) if smooth_v else 0.0
 
-    # Detect slow / bog-down / stop episodes (sv < 2.5 km/h for >= 180 s, merging tiny <25s blips)
-    episodes = []
+    # Detect ALL slow episodes (sv < 2.5 km/h), split into:
+    # - photo_stops: 0.5–4.5 min (штатное взятие точки / фото / перецепка)
+    # - real_problems: >= 5 min (реальные залипы / тяжёлое лебежение / ремонт)
+    raw_episodes = []
     cur = None
     blip_time = 0.0
     for idx, s in enumerate(segs):
@@ -146,27 +153,31 @@ def parse_gpx(filepath: Path):
             if cur is not None:
                 blip_time += s["dt"]
                 if blip_time > 25.0:
-                    if cur["dt"] >= 180.0:
-                        episodes.append(cur)
+                    if cur["dt"] >= 30.0:
+                        raw_episodes.append(cur)
                     cur = None
                     blip_time = 0.0
-    if cur is not None and cur["dt"] >= 180.0:
-        episodes.append(cur)
+    if cur is not None and cur["dt"] >= 30.0:
+        raw_episodes.append(cur)
 
+    photo_stops_cnt = 0
+    photo_stops_min = 0.0
     parsed_episodes = []
-    for ep in episodes:
-        s0 = segs[ep["start_idx"]]
-        s1 = segs[ep["end_idx"]]
-        t0 = s0["t1"] + timedelta(hours=3)
+    for ep in raw_episodes:
         dur_min = ep["dt"] / 60.0
+        if dur_min < 5.0:
+            photo_stops_cnt += 1
+            photo_stops_min += dur_min
+            continue
+        s0 = segs[ep["start_idx"]]
+        t0 = s0["t1"] + timedelta(hours=3)
         dist_m = ep["d"]
         avg_ep_v = (dist_m / 1000.0) / (ep["dt"] / 3600.0) if ep["dt"] > 0 else 0.0
-        # Classify: pure stop/repair vs winching/bog-down
         if dist_m < 25.0 and avg_ep_v < 0.35:
-            kind = "Простой / ремонт / старт-финиш"
+            kind = "Длинный стоп / ремонт / старт-финиш"
             color = "#ef4444"
         else:
-            kind = "Лебежение / тяжёлое болото"
+            kind = "Залип / лебежение рывками"
             color = "#f97316"
         parsed_episodes.append({
             "time_msk": t0.strftime("%H:%M"),
@@ -204,6 +215,10 @@ def parse_gpx(filepath: Path):
         "start_msk": t_start_msk.strftime("%Y-%m-%d %H:%M"),
         "end_msk": t_end_msk.strftime("%H:%M"),
         "points": len(pts),
+        "med_dt": round(med_dt, 1),
+        "avg_dt": round(avg_dt, 1),
+        "photo_stops_cnt": photo_stops_cnt,
+        "photo_stops_min": round(photo_stops_min, 1),
         "dist_km": round(total_dist / 1000.0, 2),
         "active_min": round(active_time / 60.0, 1),
         "wall_min": round(wall_time / 60.0, 1),
@@ -221,6 +236,17 @@ def parse_gpx(filepath: Path):
         "episodes_total": len(parsed_episodes),
         "map_segs": map_segs,
     }
+
+
+KNOWN_EVENTS = {
+    "2025-11-02": "Закрытие сезона ЛО (Приозерский р-н, Моторное)",
+    "2026-05-01": "Ч-т СЗФО «Ленинград-Трофи 2026» (Моторное, ЛО)",
+    "2026-06-01": "1-й этап ЧР 2026 / Ладога-Трофи (Инема / Лодейное Поле)",
+    "2026-07-18": "Этап СЗФО / ЛО (Волосовский / Лужский р-н)",
+    "2026-08-22": "Вечерний выезд / тренировка (Моторное, ЛО)",
+    "2026-10-03": "Чемпионат СПб и ЛО 2026 (Моторное, ЛО)",
+    "2026-10-17": "Финал (3-й этап) ЧР 2026 (Тамбовская обл.)",
+}
 
 
 def group_events(tracks):
@@ -242,13 +268,9 @@ def group_events(tracks):
     for i, ev in enumerate(events, 1):
         dates = sorted({x["date"] for x in ev["tracks"]})
         d_str = dates[0] if len(dates) == 1 else f"{dates[0]} … {dates[-1]}"
-        # Check if any file mentions чр2026
-        label_extra = ""
-        for x in ev["tracks"]:
-            if "чр2026" in x["file"].lower():
-                label_extra = " (ЧР 2026)"
+        known = KNOWN_EVENTS.get(dates[0], f"Выезд #{i}")
         ev["id"] = i
-        ev["title"] = f"Выезд #{i}: {d_str}{label_extra}"
+        ev["title"] = f"{known} ({d_str})"
         ev["lat"] = ev["tracks"][0]["start_lat"]
         ev["lon"] = ev["tracks"][0]["start_lon"]
         for x in ev["tracks"]:
@@ -355,8 +377,8 @@ def generate_html(tracks, events, out_path: Path):
       </div>
 
       <div class="panel">
-        <div style="font-weight:700; margin-bottom:4px;">Топ простоев и тяжёлых лебежений на выбранном треке (&ge; 3 мин, &lt; 2.5 км/ч)</div>
-        <div class="sub">Нажмите на строку — карта приблизит конкретное место затыка</div>
+        <div style="font-weight:700; margin-bottom:4px;">Реальные залипы и длинные простои на выбранном треке (&ge; 5 мин, &lt; 2.5 км/ч)</div>
+        <div class="sub">Короткие остановки 0.5–5 мин (поиск точки, выставление машины, фото) отфильтрованы как штатные. Клик по строке — зум на карте.</div>
         <div style="overflow-x:auto;">
           <table>
             <thead>
@@ -418,8 +440,9 @@ function selectTrack(idx) {{
     <div class="mini"><b>${{t.max_v}} км/ч</b><div>Макс. (фильтр.)</div></div>
     <div class="mini"><b style="color:#ef4444">${{t.zones_min.stop}} мин (${{t.zones_pct.stop}}%)</b><div>Стоп (&lt;0.8 км/ч)</div></div>
     <div class="mini"><b style="color:#f97316">${{t.zones_min.winch}} мин (${{t.zones_pct.winch}}%)</b><div>Лебежение (0.8–4.5)</div></div>
-    <div class="mini"><b style="color:#eab308">${{t.zones_min.swamp}} мин (${{t.zones_pct.swamp}}%)</b><div>Ковёр / колея (4.5–12)</div></div>
-    <div class="mini"><b>${{t.episodes_total}}</b><div>Затыков &ge; 3 мин</div></div>
+    <div class="mini"><b style="color:#eab308">${{t.photo_stops_cnt}} шт (${{t.photo_stops_min}} м)</b><div>Штатные фото-стопы (0.5–5м)</div></div>
+    <div class="mini"><b style="color:#ef4444">${{t.episodes_total}}</b><div>Реальных залипов &ge; 5 мин</div></div>
+    <div class="mini"><b>${{t.med_dt}} с / ${{t.avg_dt}} с</b><div>Шаг GPS (медиана / ср.)</div></div>
   `;
 
   activeLayer.clearLayers();
@@ -522,24 +545,24 @@ def generate_markdown(tracks, events, out_path: Path):
         "",
         "---",
         "",
-        "## 2. Таблица всех 13 треков по выездам",
+        "## 2. Таблица всех 13 треков (соревнования ЧР / СЗФО, частота GPS, фото-стопы vs залипы ≥5 мин)",
         "",
-        "| Выезд | Дата и старт (МСК) | Дист., км | Актив. время | Ср. ск. (общ / движ) | Макс. ск. | Стоп (<0.8) | Лебёдка (0.8–4.5) | Затыков ≥3 мин | Файл |",
+        "| Соревнование (по дате и GPS) | Дата и старт (МСК) | Шаг GPS (мед/ср) | Дист., км | Актив. время | Ср. ск. | Штат. стопы (0.5–5м) | Залипы ≥5м | 0.8–4.5 км/ч (ковёр/леб.) | Файл |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ]
 
     for t in tracks:
         lines.append(
-            f"| #{t['event_id']} | {t['start_msk']}–{t['end_msk']} | **{t['dist_km']}** | {t['active_min']:.0f} мин | "
-            f"{t['avg_v']} / {t['moving_v']} | {t['max_v']} | {t['zones_pct']['stop']}% ({t['zones_min']['stop']:.0f}м) | "
-            f"{t['zones_pct']['winch']}% ({t['zones_min']['winch']:.0f}м) | {t['episodes_total']} | `{t['file']}` |"
+            f"| {t['event_title']} | {t['start_msk']}–{t['end_msk']} | {t['med_dt']}с / {t['avg_dt']}с | **{t['dist_km']}** | {t['active_min']:.0f} мин | "
+            f"{t['avg_v']} | {t['photo_stops_cnt']} шт ({t['photo_stops_min']:.0f}м) | **{t['episodes_total']}** | "
+            f"{t['zones_pct']['winch']}% ({t['zones_min']['winch']:.0f}м) | `{t['file']}` |"
         )
 
     lines += [
         "",
         "---",
         "",
-        "## 3. Топ-12 самых длинных простоев и лебежений сезона",
+        "## 3. Топ-12 самых длинных реальных залипов и простоев (≥ 5 мин)",
         "",
         "| Дата | Время (МСК) | Длит., мин | Пройдено, м | Ср. ск., км/ч | Классификация | Координаты |",
         "| :--- | :---: | :---: | :---: | :---: | :--- | :--- |",
@@ -554,14 +577,13 @@ def generate_markdown(tracks, events, out_path: Path):
         "",
         "---",
         "",
-        "## 4. Главные выводы для доработок под сезон ЧР 2027",
+        "## 4. Методические пояснения и выводы для ЧР 2027",
         "",
-        f"1. **Главный резерв времени — простои (`<0.8 км/ч`: {z_totals['stop']/60:.1f} ч, {z_pcts['stop']:.1f}% всего времени!):**",
-        "   Это подтверждает наш **Столп №1** — каждая поломка (генератор, ингибитор, бензонасос, раздатка) и каждая лишняя перецепка удлинителя стоит десятки минут. Дублирование узлов и **новый 50-метровый трос** бьют ровно в самую большую потерю времени.",
-        f"2. **Прямой эффект от лебёдки 27 В на ковре (`0.8–4.5 км/ч`: {z_totals['winch']/60:.1f} ч, {z_pcts['winch']:.1f}% времени):**",
-        f"   За 13 треков в «лебёдочно-болотной» зоне проведено **{winch_min:.0f} минут**. Даже если овервольтаж 27 В ускорит намотку на ковре в 1.7–2× только на половине таких участков, это даст чистую экономию **~{save_lo}–{save_hi} минут за сезон** (в среднем **5–15 минут на каждом тяжёлом СУ**!).",
-        "3. **Следующий шаг для ещё более глубокого разбора:**",
-        "   Если подпишете к датам из таблицы выше названия гонок/СУ и где именно случилась поломка (например, «01.06 — отлетела раздатка», «18.07 — сломали кулак»), мы прямо наложим это на отчёт и отделим *чистое время на трассе* от *времени на ремонты*!",
+        "1. **Штатные остановки (0.5–5 мин) vs реальные проблемы (≥ 5 мин):** короткие остановки на 1–3 минуты — это штатный поиск точки в локации, выставление машины и фотофиксация. В список проблем и маркеров на карте вынесены только **залипы ≥ 5 минут**.",
+        "2. **Зона `0.8–4.5 км/ч` на болоте (два разных режима):**",
+        "   - *Ровное движение* — аккуратный проход ковра на ручном газе (часто оба члена экипажа идут рядом, чтобы максимально облегчить машину и не порвать ковёр).",
+        "   - *Движение рывками с паузами* — реальное лебежение с перецепками/переякориванием. Именно на этих участках овервольтаж **27 В** (в сочетании с новым 50-метровым тросом) даёт прямой выигрыш по времени.",
+        "3. **Частота записи GPS:** на большинстве треков шаг составляет **3–5 секунд (медиана)**, средний **4–8 секунд** (при простоях навигатор прореживает точки). Для анализа темпа СУ этого достаточно, а для точного разбора лебежения рывками идеально дополнится логом ESP32.",
     ]
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
