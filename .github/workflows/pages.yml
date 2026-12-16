@@ -32,7 +32,7 @@ jobs:
         run: pip install mkdocs-material
 
       - name: Build static site
-        run: mkdocs build
+        run: mkdocs build -d "${{ runner.temp }}/site"
 
       # Позже, если понадобится закрыть сайт общим паролем команды от соперников,
       # здесь можно добавить 1 шаг с npx staticrypt (пароль хранится в GitHub Secrets).
@@ -40,7 +40,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: ${{ runner.temp }}/site
 
   deploy:
     environment:
