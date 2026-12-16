@@ -1,17 +1,11 @@
 site_name: Трофи-рейды — Команда ЧР 2027
 site_description: База знаний, инженерные решения, чек-листы и разборы СУ команды
-docs_dir: .
-site_dir: ../_trophy_raids_site
+docs_dir: docs
+site_dir: site
 
 exclude_docs: |
-  .git/
-  .github/
-  _site/
-  06-analysis-tools/
-  05-races-and-stages/_template-race/
-  mkdocs.yml
-  .gitignore
   *.zip
+  _template-race/
 
 theme:
   name: material

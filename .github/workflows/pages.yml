@@ -31,8 +31,14 @@ jobs:
       - name: Install MkDocs Material
         run: pip install mkdocs-material
 
-      - name: Build static site
-        run: mkdocs build -d "${{ runner.temp }}/site"
+      - name: Prepare docs workspace and build static site
+        run: |
+          mkdir -p "${{ runner.temp }}/build/docs"
+          cp mkdocs.yml "${{ runner.temp }}/build/mkdocs.yml"
+          cp README.md "${{ runner.temp }}/build/docs/"
+          cp -r 01-regulations 02-vehicle-build 03-maintenance-and-zip 04-navigation 05-races-and-stages 07-budget-and-shopping assets "${{ runner.temp }}/build/docs/"
+          cd "${{ runner.temp }}/build"
+          mkdocs build
 
       # Позже, если понадобится закрыть сайт общим паролем команды от соперников,
       # здесь можно добавить 1 шаг с npx staticrypt (пароль хранится в GitHub Secrets).
@@ -40,7 +46,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ runner.temp }}/site
+          path: ${{ runner.temp }}/build/site
 
   deploy:
     environment:
